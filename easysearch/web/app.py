@@ -100,6 +100,25 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         except sqlite3.Error:
             return {"status": "degraded", "service": "easysearch"}
 
+    @app.get("/api/status")
+    def api_status() -> dict:
+        initialize_database(database_path)
+        connection = get_connection(database_path)
+        try:
+            pages = connection.execute(
+                "SELECT COUNT(*) FROM pages WHERE indexed_at IS NOT NULL AND duplicate_of_page_id IS NULL"
+            ).fetchone()[0]
+            crawled = connection.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
+            queue = {
+                row["status"]: row["total"]
+                for row in connection.execute(
+                    "SELECT status, COUNT(*) AS total FROM crawl_queue GROUP BY status"
+                ).fetchall()
+            }
+            return {"status": "ok", "indexed_pages": pages, "crawled_pages": crawled, "queue": queue}
+        finally:
+            connection.close()
+
     @app.get("/api/search")
     def api_search(
         q: Annotated[str, Query(max_length=300)] = "",
