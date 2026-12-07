@@ -240,6 +240,29 @@ before expecting those pages to appear. Set `EASYSEARCH_DB_PATH` if the
 database is stored outside the default project data directory. The API and
 HTML interface need no API keys or paid services.
 
+## Stage 8: spelling correction, autocomplete, and performance
+
+EasySearch now uses offline lexical spelling correction from terms already
+present in its FTS5 vocabulary. If a query has no results, it tries a
+conservative correction using minimum token length, bounded edit distance,
+and a similarity threshold. The corrected query is used only when it returns
+real results. No external service or ML model is involved.
+
+Autocomplete is available at `/api/suggest?q=yang` and is connected to the
+search box with a short debounced browser request. Suggestions come from the
+local indexed vocabulary and are ordered by document frequency.
+
+After large indexing batches, optimize the FTS5 index:
+
+```bash
+python -m easysearch.query.maintenance
+```
+
+This merges FTS index segments and runs SQLite planner optimization. A
+composite filter index also helps language and duplicate-page filtering.
+Benchmark against a representative local corpus before changing ranking
+weights or increasing crawler concurrency.
+
 ## Delivery stages
 
 1. Project structure, requirements, configuration, and SQLite schema.
@@ -249,7 +272,7 @@ HTML interface need no API keys or paid services.
 5. Query parsing, BM25 search, and snippets. (implemented)
 6. PageRank and final ranking. (implemented)
 7. FastAPI search interface. (implemented)
-8. Typo correction, autocomplete, and performance tuning.
+8. Typo correction, autocomplete, and performance tuning. (implemented)
 9. Scaling and optional JS rendering/search-backend migration.
 
 Each stage is delivered for review before moving to the next.
