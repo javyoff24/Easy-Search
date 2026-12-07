@@ -209,6 +209,7 @@ class AsyncCrawler:
                    ON CONFLICT(url) DO UPDATE SET canonical_url=excluded.canonical_url,
                    content_hash=excluded.content_hash, status_code=excluded.status_code,
                    depth=excluded.depth, raw_html=excluded.raw_html,
+                   indexed_at=NULL, duplicate_of_page_id=NULL,
                    crawled_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP""",
                 (url, url, host, digest, status_code, depth, html),
             )
