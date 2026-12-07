@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import ipaddress
 import logging
-import socket
 import time
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
@@ -21,6 +20,14 @@ from easysearch.db.database import get_connection, initialize_database
 logger = logging.getLogger(__name__)
 _REDIRECTS = {301, 302, 303, 307, 308}
 _RETRYABLE = {408, 425, 429, 500, 502, 503, 504}
+
+
+@dataclass(slots=True)
+class FetchResult:
+    status_code: int
+    headers: httpx.Headers
+    content: bytes
+    encoding: str | None
 
 
 class AsyncCrawler:
@@ -109,12 +116,11 @@ class AsyncCrawler:
     async def _process(self, initial_url: str, depth: int) -> str:
         current = initial_url
         redirects_seen = {current}
-        for redirect_count in range(6):
+        for _ in range(6):
             parts = urlsplit(current)
             host = parts.hostname or ""
             if not is_allowed_domain(host, self.config.allowed_domains):
                 return "skipped"
-            # Avoid SSRF: only crawl publicly routable hosts.
             if not await asyncio.to_thread(host_resolves_publicly, host):
                 return "Unsafe or unresolvable host"
             policy = await self.robots.policy(self._client, current)
@@ -124,29 +130,25 @@ class AsyncCrawler:
             if isinstance(response, str):
                 return response
             if response.status_code in _REDIRECTS:
-                location = response.headers.get("location")
-                target = normalize_url(location or "", current)
+                target = normalize_url(response.headers.get("location", ""), current)
                 if not target or target in redirects_seen:
                     return "Redirect loop or invalid redirect"
                 redirects_seen.add(target)
                 current = target
                 continue
             if response.status_code in _RETRYABLE:
-                return await self._retry_or_error(current, response.status_code, depth)
+                return f"HTTP {response.status_code} after retries"
             if response.status_code >= 400:
                 return f"HTTP {response.status_code}"
             content_type = response.headers.get("content-type", "").lower()
             if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
                 return "skipped"
-            body = response.content
-            if len(body) > self.config.max_page_bytes:
-                return "Response exceeded max_page_bytes"
-            if not body:
+            if not response.content:
                 return "skipped"
             try:
-                html = body.decode(response.encoding or "utf-8", errors="replace")
+                html = response.content.decode(response.encoding or "utf-8", errors="replace")
             except LookupError:
-                html = body.decode("utf-8", errors="replace")
+                html = response.content.decode("utf-8", errors="replace")
             self._store_page(current, depth, response.status_code, html)
             discovered = self._extract_links(current, html, depth)
             if discovered:
@@ -158,33 +160,40 @@ class AsyncCrawler:
         delay = max(self.config.per_domain_delay_seconds, robots_delay or 0.0)
         lock = self._domain_locks.setdefault(domain, asyncio.Lock())
         async with lock:
-            wait = self._domain_next.get(domain, 0.0) - time.monotonic()
-            if wait > 0:
-                await asyncio.sleep(wait)
-            self._domain_next[domain] = time.monotonic() + delay
             for attempt in range(self.config.max_retries + 1):
+                wait = self._domain_next.get(domain, 0.0) - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                self._domain_next[domain] = time.monotonic() + delay
                 try:
-                    response = await self._client.get(url)
-                    if response.status_code not in _RETRYABLE:
-                        return response
-                    if attempt >= self.config.max_retries:
-                        return response
-                    retry_after = response.headers.get("retry-after")
+                    async with self._client.stream("GET", url) as response:
+                        status = response.status_code
+                        headers = response.headers
+                        if status in _RETRYABLE or status in _REDIRECTS or status >= 400:
+                            result = FetchResult(status, headers, b"", response.encoding)
+                        else:
+                            length = headers.get("content-length")
+                            if length and length.isdigit() and int(length) > self.config.max_page_bytes:
+                                return "Response exceeded max_page_bytes"
+                            chunks = bytearray()
+                            async for chunk in response.aiter_bytes():
+                                chunks.extend(chunk)
+                                if len(chunks) > self.config.max_page_bytes:
+                                    return "Response exceeded max_page_bytes"
+                            result = FetchResult(status, headers, bytes(chunks), response.encoding)
+                    if result.status_code not in _RETRYABLE or attempt >= self.config.max_retries:
+                        return result
+                    retry_after = result.headers.get("retry-after")
                     try:
                         pause = min(60.0, max(0.0, float(retry_after))) if retry_after else 0.0
                     except ValueError:
                         pause = 0.0
                     await asyncio.sleep(max(pause, self.config.retry_backoff_seconds * (2 ** attempt)))
-                    self._domain_next[domain] = time.monotonic() + delay
                 except (httpx.TimeoutException, httpx.TransportError) as exc:
                     if attempt >= self.config.max_retries:
                         return f"Network error: {exc}"
                     await asyncio.sleep(self.config.retry_backoff_seconds * (2 ** attempt))
-                    self._domain_next[domain] = time.monotonic() + delay
             return "Request failed after retries"
-
-    async def _retry_or_error(self, url: str, status: int, depth: int) -> str:
-        return f"HTTP {status} after retries"
 
     def _store_page(self, url: str, depth: int, status_code: int, html: str) -> None:
         digest = hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest()
