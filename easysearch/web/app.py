@@ -1,7 +1,10 @@
 """FastAPI application for the EasySearch web interface."""
 from __future__ import annotations
 
+import asyncio
 import html
+import logging
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -13,9 +16,14 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from easysearch.db.database import get_connection
+from easysearch.config import config
+from easysearch.crawler.engine import AsyncCrawler
+from easysearch.db.database import get_connection, initialize_database
+from easysearch.indexer.pipeline import PageIndexer
 from easysearch.query.search import SearchEngine
+from easysearch.ranking.pagerank import calculate_pagerank
 
+logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent
 TEMPLATES = Jinja2Templates(directory=str(WEB_DIR / "templates"))
 _ALLOWED_LANGUAGES = {"uz-Latn", "uz-Cyrl", "ru", "en", "unknown"}
@@ -41,6 +49,39 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     engine = SearchEngine(database_path=database_path)
     app = FastAPI(title="EasySearch", version="0.7.0")
     app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
+
+    @app.on_event("startup")
+    async def start_demo_crawl() -> None:
+        """Populate a small demo index when explicitly enabled by deployment config."""
+        enabled = os.getenv("EASYSEARCH_BOOTSTRAP_CRAWL", "0").strip().lower()
+        if enabled not in {"1", "true", "yes"}:
+            return
+
+        async def populate() -> None:
+            try:
+                initialize_database(database_path)
+                seeds = config.crawler.seed_urls
+                if not seeds:
+                    logger.error("Demo crawl enabled but EASYSEARCH_SEEDS is empty")
+                    return
+                crawler = AsyncCrawler(database_path=database_path)
+                added = await crawler.seed(seeds)
+                logger.info("EasySearch demo crawl seeded %d URLs", added)
+                crawl_stats = await crawler.crawl()
+                index_stats = await asyncio.to_thread(
+                    PageIndexer(database_path).index_pending, 250
+                )
+                rank_stats = await asyncio.to_thread(
+                    calculate_pagerank, database_path
+                )
+                logger.info(
+                    "EasySearch demo index ready: crawl=%s index=%s pagerank=%s",
+                    crawl_stats, index_stats, rank_stats,
+                )
+            except Exception:
+                logger.exception("EasySearch demo crawl/index failed")
+
+        app.state.bootstrap_task = asyncio.create_task(populate())
     templates = TEMPLATES
 
     @app.get("/", include_in_schema=False)
