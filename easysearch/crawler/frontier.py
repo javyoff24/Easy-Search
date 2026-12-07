@@ -49,8 +49,13 @@ class Frontier:
                 "SELECT COUNT(*) FROM crawl_queue WHERE status='done'"
             ).fetchone()[0]
             if done >= max_pages:
-                connection.rollback()
+                connection.execute("UPDATE crawl_queue SET status='skipped', last_error='Maximum page limit reached' WHERE status='queued'")
+                connection.commit()
                 return None
+            connection.execute(
+                "UPDATE crawl_queue SET status='skipped', last_error='Maximum crawl depth exceeded' WHERE status='queued' AND depth > ?",
+                (max_depth,),
+            )
             row = connection.execute(
                 """SELECT queue_id, url, depth, attempts FROM crawl_queue
                    WHERE status='queued' AND next_fetch_at <= ? AND depth <= ?
