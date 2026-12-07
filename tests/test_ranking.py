@@ -3,12 +3,13 @@ import sqlite3
 from easysearch.db.database import initialize_database
 from easysearch.ranking.pagerank import calculate_pagerank
 from easysearch.ranking.scorer import (
-    Candidate, diversify_by_domain, score_candidates, title_match_score,
+    Candidate, diversify_by_domain, exact_phrase_score, score_candidates,
+    title_match_score,
 )
 
 
-def _candidate(page_id, url, title, rank, pagerank=0.0):
-    return Candidate(page_id, url, title, "", "", "en", None, rank, pagerank)
+def _candidate(page_id, url, title, rank, pagerank=0.0, description=""):
+    return Candidate(page_id, url, title, description, "", "en", None, rank, pagerank)
 
 
 def test_title_match_score():
@@ -24,6 +25,31 @@ def test_score_combines_bm25_pagerank_and_title():
     scored = score_candidates("python", items)
     assert scored[0].candidate.page_id == 1
     assert 0 <= scored[0].score <= 1
+
+
+def test_bm25_calibration_is_not_destroyed_by_one_outlier():
+    items = [
+        _candidate(1, "https://a.example/1", "alpha", -10.0),
+        _candidate(2, "https://b.example/2", "beta", -9.0),
+        _candidate(3, "https://c.example/3", "gamma", -8.0),
+        _candidate(4, "https://d.example/4", "delta", -1000.0),
+    ]
+    scored = score_candidates("unmatched", items, pagerank_weight=0, title_weight=0,
+                              exact_phrase_weight=0)
+    by_id = {row.candidate.page_id: row.score for row in scored}
+    assert by_id[4] == 1.0
+    assert by_id[1] > by_id[2] > by_id[3] > 0.0
+
+
+def test_exact_phrase_boost_is_deterministic():
+    phrase = _candidate(1, "https://a.example/", "A guide to classic search",
+                        -2.0, description="Search systems")
+    loose = _candidate(2, "https://b.example/", "Classic systems guide",
+                       -2.0, description="Search engines explained")
+    assert exact_phrase_score("classic search", phrase) == 1.0
+    assert exact_phrase_score("classic search", loose) == 0.0
+    scored = score_candidates("classic search", [loose, phrase])
+    assert scored[0].candidate.page_id == 1
 
 
 def test_domain_diversity_cap():
