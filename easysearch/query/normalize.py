@@ -17,7 +17,7 @@ _WORD = re.compile(r"[\w]+(?:'[\w]+)*", re.UNICODE)
 
 # Longest digraphs must be processed before single letters.
 _LATIN_TO_CYR = {
-    "sh": "ш", "ch": "ч", "ng": "нг",
+    "sh": "ш", "ch": "ч", "ng": "нг", "ya": "я", "yu": "ю",
     "o'": "ў", "g'": "ғ",
     "a": "а", "b": "б", "d": "д", "e": "е", "f": "ф",
     "g": "г", "h": "ҳ", "i": "и", "j": "ж", "k": "к",
