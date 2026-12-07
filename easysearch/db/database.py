@@ -46,6 +46,9 @@ def initialize_database(database_path: Path | str | None = None) -> None:
                     "Use Python linked against an SQLite build with FTS5 enabled."
                 ) from exc
             raise
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(pages)")}
+        if "raw_html" not in columns:
+            connection.execute("ALTER TABLE pages ADD COLUMN raw_html TEXT NOT NULL DEFAULT ''")
         connection.commit()
         logger.info("EasySearch database initialized at %s", database_path or config.database_path)
     finally:
