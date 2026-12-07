@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS pages (
     language TEXT NOT NULL DEFAULT 'unknown',
     published_at TEXT,
     content_hash TEXT NOT NULL,
+    raw_html TEXT NOT NULL DEFAULT '',
     status_code INTEGER,
     depth INTEGER NOT NULL DEFAULT 0,
     pagerank REAL NOT NULL DEFAULT 0.0,
