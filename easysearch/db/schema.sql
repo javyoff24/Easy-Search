@@ -49,6 +49,8 @@ CREATE INDEX IF NOT EXISTS idx_pages_domain ON pages(domain);
 CREATE INDEX IF NOT EXISTS idx_pages_content_hash ON pages(content_hash);
 CREATE INDEX IF NOT EXISTS idx_pages_crawled_at ON pages(crawled_at);
 CREATE INDEX IF NOT EXISTS idx_pages_language ON pages(language);
+CREATE INDEX IF NOT EXISTS idx_pages_indexed_at ON pages(indexed_at);
+CREATE INDEX IF NOT EXISTS idx_pages_duplicate ON pages(duplicate_of_page_id);
 
 CREATE TABLE IF NOT EXISTS links (
     link_id INTEGER PRIMARY KEY,
