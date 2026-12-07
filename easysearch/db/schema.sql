@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS pages (
     raw_html TEXT NOT NULL DEFAULT '',
     duplicate_of_page_id INTEGER REFERENCES pages(page_id) ON DELETE SET NULL,
     indexed_at TEXT,
+    index_error TEXT,
+    index_attempts INTEGER NOT NULL DEFAULT 0,
     status_code INTEGER,
     depth INTEGER NOT NULL DEFAULT 0,
     pagerank REAL NOT NULL DEFAULT 0.0,
