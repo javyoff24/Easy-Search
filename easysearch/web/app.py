@@ -73,6 +73,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             "total": response.total,
             "limit": response.limit,
             "offset": response.offset,
+            "suggestion": response.suggestion,
             "results": [
                 {
                     "page_id": item.page_id,
@@ -87,6 +88,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 for item in response.results
             ],
         }
+
+    @app.get("/api/suggest")
+    def api_suggest(
+        q: Annotated[str, Query(min_length=2, max_length=120)],
+        limit: Annotated[int, Query(ge=1, le=20)] = 8,
+    ) -> dict:
+        return {"query": q, "suggestions": engine.suggest(q, limit=limit)}
 
     @app.get("/search", response_class=HTMLResponse)
     def search_page(
