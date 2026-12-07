@@ -39,6 +39,7 @@ class PageIndexer:
                     if not doc.clean_text:
                         connection.execute("DELETE FROM pages_fts WHERE rowid=?", (row["page_id"],))
                         connection.execute("UPDATE pages SET duplicate_of_page_id=NULL, indexed_at=CURRENT_TIMESTAMP WHERE page_id=?", (row["page_id"],))
+                        connection.commit()
                         empty += 1
                         continue
                     duplicate = connection.execute(
@@ -75,7 +76,8 @@ class PageIndexer:
                 except Exception as exc:
                     connection.rollback()
                     logger.exception("Could not index page %s: %s", row["url"], exc)
-                    connection.execute("UPDATE pages SET indexed_at=CURRENT_TIMESTAMP WHERE page_id=?", (row["page_id"],))
+                    connection.execute("DELETE FROM pages_fts WHERE rowid=?", (row["page_id"],))
+                    connection.execute("UPDATE pages SET duplicate_of_page_id=NULL, indexed_at=CURRENT_TIMESTAMP WHERE page_id=?", (row["page_id"],))
                     connection.commit()
                     failed += 1
         finally:
