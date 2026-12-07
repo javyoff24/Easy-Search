@@ -352,3 +352,64 @@ checked query set containing Uzbek Latin/Cyrillic, Russian, and English queries.
 Record expected relevant URLs and compare precision@10 and reciprocal rank
 before changing weights. Recompute PageRank after a meaningful crawl/index
 update. No AI, LLM, embedding, or ML ranking is used.
+
+
+## Indexing diagnostics and recovery
+
+The indexer distinguishes successfully searchable FTS5 documents from pages
+that were merely crawled. Check the live diagnostic endpoint:
+
+```text
+GET /api/status
+```
+
+Important fields:
+- `indexed_pages`: actual rows in the FTS5 search index (not just pages with a timestamp).
+- `pending_index_pages`: saved HTML that still needs parsing/indexing, including legacy rows that were incorrectly marked indexed.
+- `index_failed_pages`: rows whose latest parse/index attempt failed.
+- `empty_pages`: pages successfully processed but containing no useful text.
+- `pages_without_html`: page records that do not have saved HTML.
+
+Run the indexer again to retry failed and pending pages:
+
+```bash
+python -m easysearch.indexer.cli --batch-size 100
+```
+
+Use `--skip-failed` to avoid retrying rows with a recorded error. Use
+`--rebuild` only when you intentionally want to rebuild all parsed fields and
+the FTS index from saved raw HTML. Index failures are recorded in
+`pages.index_error`; they are no longer falsely marked as successfully indexed.
+The recovery path also repairs older rows that had an indexed timestamp but no
+corresponding FTS document.
+
+## Deployment and storage warning
+
+The public demo is hosted on Render. A free web-service filesystem is
+ephemeral: SQLite data can disappear on a restart or redeploy. Do not treat a
+free ephemeral instance as a durable search index. A stable deployment needs a
+persistent disk (or a deliberate external storage architecture), backups, and
+a configured crawler identity/contact. Keep the crawler disabled until those
+requirements are met. Search requests query the local index; they do not crawl
+the internet on demand.
+
+## License, policies, and security
+
+EasySearch is released under the MIT License; see [LICENSE](LICENSE).
+Crawler operators must follow [CRAWLING_POLICY.md](CRAWLING_POLICY.md).
+Security vulnerability reporting is described in [SECURITY.md](SECURITY.md),
+and development rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Quality checks
+
+Run the full test suite with:
+
+```bash
+python -m pytest -q
+```
+
+GitHub Actions runs the tests on Python 3.11 and 3.12 and verifies that the
+runtime SQLite build includes FTS5. The project should not be described as
+production-ready until CI passes, indexing/search is exercised against a
+representative corpus, and persistent storage plus operational monitoring are
+configured.
