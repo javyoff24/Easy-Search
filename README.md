@@ -1,0 +1,107 @@
+# EasySearch
+
+EasySearch is a learning-focused classic web search engine for Uzbek (Latin and
+Cyrillic), Russian, and English websites.
+
+The search engine uses traditional information retrieval only: crawling,
+parsing, an inverted index, BM25, link analysis with PageRank, and lexical typo
+tolerance. There is no AI, LLM, machine-learning model, paid API, or API key.
+
+## Requirements
+
+- Python 3.11+
+- SQLite compiled with FTS5 support
+- A normal laptop; initial development targets 8 GB RAM
+
+## Project layout
+
+```text
+easy-search/
+├── easysearch/
+│   ├── __init__.py
+│   ├── config.py
+│   ├── crawler/
+│   ├── parser/
+│   ├── indexer/
+│   ├── ranking/
+│   ├── query/
+│   ├── web/
+│   └── db/
+│       ├── __init__.py
+│       ├── database.py
+│       └── schema.sql
+├── tests/
+├── scripts/
+├── data/                 # generated locally; excluded from Git
+├── requirements.txt
+└── README.md
+```
+
+## Stage 1: set up locally
+
+Create and activate a virtual environment:
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+```
+
+Install dependencies:
+
+```bash
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Initialize the SQLite database:
+
+```bash
+python -c "from easysearch.db.database import initialize_database; initialize_database(); print('Database ready')"
+```
+
+This creates `data/easysearch.sqlite3`. SQLite runs in WAL mode, enforces foreign
+keys, and uses a busy timeout. The persistent crawl queue is designed to let
+future crawler workers resume after interruption.
+
+## Initial configuration
+
+Defaults are intentionally laptop-friendly:
+
+- 20 crawler workers
+- Minimum 1 second between requests to the same domain
+- 2 MiB maximum response body
+- 20 second total request timeout
+- 3 retries (exponential backoff is implemented in Stage 2)
+- 10,000 page limit
+- Maximum link depth of 5
+
+Environment variables:
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `EASYSEARCH_DB_PATH` | `data/easysearch.sqlite3` | SQLite database path |
+| `EASYSEARCH_WORKERS` | `20` | Concurrent crawler workers |
+| `EASYSEARCH_DOMAIN_DELAY` | `1.0` | Minimum seconds between same-domain requests |
+| `EASYSEARCH_SEEDS` | empty | Comma-separated seed URLs |
+| `EASYSEARCH_ALLOWED_DOMAINS` | empty | Comma-separated allowed hostnames |
+| `EASYSEARCH_MAX_DEPTH` | `5` | Maximum depth from a seed |
+| `EASYSEARCH_MAX_PAGES` | `10000` | Maximum pages to crawl |
+
+Before crawling real websites, replace the example contact URL in the User-Agent
+with a real project information/contact page. Respect robots.txt, site terms,
+and the configured per-domain delay. Do not crawl sites that disallow it.
+
+## Delivery stages
+
+1. Project structure, requirements, configuration, and SQLite schema.
+2. Async crawler, persistent frontier, robots.txt, and per-domain rate limits.
+3. HTML parser, FTS5 indexing, and content deduplication.
+4. Uzbek normalization, transliteration, stemming, stopwords, and tests.
+5. Query parsing, BM25 search, and snippets.
+6. PageRank and final ranking.
+7. FastAPI search interface.
+8. Typo correction, autocomplete, and performance tuning.
+9. Scaling and optional JS rendering/search-backend migration.
+
+Each stage is delivered for review before moving to the next.
