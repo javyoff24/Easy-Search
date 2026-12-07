@@ -16,7 +16,27 @@ class Frontier:
 
     def enqueue(self, url: str, depth: int, discovered_from: str | None = None,
                 priority: float = 0.0, max_queued: int | None = None) -> bool:
-        return self.enqueue_many([(url, depth, discovered_from)], max_queued=max_queued) == 1
+        connection = get_connection(self.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            if max_queued is not None:
+                pending = connection.execute(
+                    "SELECT COUNT(*) FROM crawl_queue WHERE status IN ('queued','fetching')"
+                ).fetchone()[0]
+                if pending >= max_queued:
+                    connection.rollback()
+                    return False
+            cursor = connection.execute(
+                """INSERT OR IGNORE INTO crawl_queue(url, priority, depth, discovered_from)
+                   VALUES(?, ?, ?, ?)""", (url, priority, depth, discovered_from)
+            )
+            connection.commit()
+            return cursor.rowcount > 0
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def enqueue_many(self, items: list[tuple[str, int, str | None]],
                      max_queued: int | None = None) -> int:
