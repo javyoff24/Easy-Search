@@ -1,15 +1,19 @@
 """SQLite FTS5 retrieval with BM25 and classical blended ranking."""
 from __future__ import annotations
+
 import re
 import sqlite3
 from dataclasses import dataclass
+
 from easysearch.config import config
 from easysearch.db.database import get_connection, initialize_database
 from easysearch.query.normalize import query_variants, tokenize
 from easysearch.query.spell import autocomplete as vocabulary_autocomplete, correct_query
 from easysearch.ranking.scorer import Candidate, diversify_by_domain, score_candidates
+
 _FTS_SPECIAL = re.compile(r'["*:^{}()]')
 _CANDIDATE_POOL_MAX = 5000
+
 
 @dataclass(frozen=True, slots=True)
 class SearchResult:
@@ -22,6 +26,7 @@ class SearchResult:
     published_at: str | None
     score: float
 
+
 @dataclass(frozen=True, slots=True)
 class SearchResponse:
     query: str
@@ -31,9 +36,11 @@ class SearchResponse:
     offset: int
     suggestion: str | None = None
 
+
 def _quote_token(token: str) -> str:
     safe = _FTS_SPECIAL.sub(" ", token).strip()
     return '"' + safe.replace('"', '""') + '"' if safe else ""
+
 
 def build_match_query(query: str) -> str:
     branches: list[str] = []
@@ -46,14 +53,17 @@ def build_match_query(query: str) -> str:
                 branches.append(branch)
     return " OR ".join(f"({branch})" for branch in branches)
 
+
 class SearchEngine:
-    """Search indexed pages with BM25, PageRank, title relevance and diversity."""
-    def __init__(self, database_path=None, max_limit: int = 50, candidate_pool_max: int = _CANDIDATE_POOL_MAX):
+    """Search indexed pages with calibrated BM25, PageRank, and diversity."""
+    def __init__(self, database_path=None, max_limit: int = 50,
+                 candidate_pool_max: int = _CANDIDATE_POOL_MAX):
         self.database_path = database_path
         self.max_limit = max(1, int(max_limit))
         self.candidate_pool_max = max(100, int(candidate_pool_max))
 
-    def _search_exact(self, query: str, limit: int = 10, offset: int = 0, language: str | None = None) -> SearchResponse:
+    def _search_exact(self, query: str, limit: int = 10, offset: int = 0,
+                      language: str | None = None) -> SearchResponse:
         cleaned = (query or "").strip()
         safe_limit = min(self.max_limit, max(1, int(limit)))
         safe_offset = max(0, int(offset))
@@ -97,11 +107,16 @@ class SearchEngine:
                 pagerank=float(row["pagerank"] or 0.0),
             ) for row in rows]
             weights = config.ranking
-            scored = score_candidates(cleaned, candidates,
+            scored = score_candidates(
+                cleaned, candidates,
                 bm25_weight=weights.bm25_weight,
                 pagerank_weight=weights.pagerank_weight,
-                title_weight=weights.title_match_weight)
-            diversified = diversify_by_domain(scored, max_per_domain=weights.max_results_per_domain)
+                title_weight=weights.title_match_weight,
+                exact_phrase_weight=weights.exact_phrase_weight,
+            )
+            diversified = diversify_by_domain(
+                scored, max_per_domain=weights.max_results_per_domain
+            )
             page = diversified[safe_offset:safe_offset + safe_limit]
             results = tuple(SearchResult(
                 page_id=item.candidate.page_id, url=item.candidate.url,
@@ -116,7 +131,6 @@ class SearchEngine:
             raise
         finally:
             connection.close()
-
 
     def suggest(self, prefix: str, limit: int = 8) -> list[str]:
         """Get autocomplete suggestions from the local FTS vocabulary."""
@@ -151,5 +165,8 @@ class SearchEngine:
                               retry.offset, suggestion=corrected)
 
 
-def search(query: str, limit: int = 10, offset: int = 0, language: str | None = None, database_path=None) -> SearchResponse:
-    return SearchEngine(database_path=database_path).search(query, limit=limit, offset=offset, language=language)
+def search(query: str, limit: int = 10, offset: int = 0,
+           language: str | None = None, database_path=None) -> SearchResponse:
+    return SearchEngine(database_path=database_path).search(
+        query, limit=limit, offset=offset, language=language
+    )
