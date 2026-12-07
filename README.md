@@ -281,7 +281,7 @@ Each stage is delivered for review before moving to the next.
 
 The crawler now applies backpressure instead of allowing discovered links to
 grow the pending queue without a limit. It caps links extracted from one page,
-caps the combined queued/in-flight frontier, and reports dropped discoveries.
+caps the combined queued/in-flight frontier, and reports how many discovered URLs were not enqueued because they were duplicates or the queue cap was reached.
 Worker concurrency is capped at 64 even when configured from the environment.
 Defaults are deliberately conservative for a single laptop.
 
@@ -294,7 +294,7 @@ Additional environment variables:
 | `EASYSEARCH_WORKERS` | `20` (hard cap 64) | Concurrent workers |
 
 The crawler summary includes fetched/failed/skipped counts, discovered URLs,
-queue drops, remaining queued items, elapsed time, and pages per second.
+URLs not enqueued (duplicates or queue cap), remaining queued items, elapsed time, and pages per second.
 The indexer now commits each bounded batch once, with per-page savepoints so a
 single malformed document does not discard other successful pages in that batch.
 Tune indexing with `python -m easysearch.indexer.cli --batch-size 250`;
