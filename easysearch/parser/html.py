@@ -4,11 +4,8 @@ import hashlib
 import re
 from dataclasses import dataclass
 import trafilatura
-from langdetect import DetectorFactory, LangDetectException, detect
 from selectolax.parser import HTMLParser
 from easysearch.crawler.url import normalize_url
-
-DetectorFactory.seed = 0
 _SPACE = re.compile(r"\s+")
 _UZ_LATIN_MARKERS = re.compile(r"\b(va|bu|bir|uchun|bilan|emas|ham|qanday|kerak|bo'ladi|boladi|o'zbekiston|o‘zbekiston|oʻzbekiston|yangiliklar|haqida|bo‘yicha)\b", re.I)
 _UZ_CYRILLIC_MARKERS = re.compile(r"[ғқҳўҒҚҲЎ]|\b(ва|бу|бир|учун|билан|эмас|ҳам|қандай|керак|Ўзбекистон|янгиликлар|ҳақида)\b", re.I)
@@ -41,22 +38,33 @@ def _fallback_text(html: str) -> tuple[str, str, str]:
     return title, headings, body
 
 def detect_language(text: str) -> str:
-    sample = _plain(text)[:20000]
+    """Deterministic script and stopword heuristic; no statistical language model."""
+    sample = _plain(text).casefold()[:20000]
     if not sample:
         return "unknown"
+
     if _UZ_CYRILLIC_MARKERS.search(sample):
         return "uz-Cyrl"
     if _UZ_LATIN_MARKERS.search(sample):
         return "uz-Latn"
-    cyrillic = sum("\u0400" <= char <= "\u04ff" for char in sample)
-    latin = sum("a" <= char.lower() <= "z" for char in sample)
-    try:
-        code = detect(sample)
-    except LangDetectException:
-        return "ru" if cyrillic > latin else "unknown"
-    if cyrillic > latin:
-        return "uz-Cyrl" if code == "uz" else "ru" if code == "ru" else code
-    return "uz-Latn" if code == "uz" else "en" if code == "en" else code
+
+    cyrillic = sum("\\u0400" <= char <= "\\u04ff" for char in sample)
+    latin = sum("a" <= char <= "z" for char in sample)
+    if cyrillic > max(8, latin // 4):
+        ru_words = (" и ", " в ", " не ", " на ", " что ", " для ", " это ", " как ", " с ", " по ")
+        padded = f" {sample} "
+        return "ru" if sum(padded.count(word) for word in ru_words) >= 2 else "unknown"
+
+    en_words = (" the ", " and ", " is ", " are ", " for ", " with ", " this ", " that ", " from ")
+    uz_words = (" va ", " bu ", " bir ", " uchun ", " bilan ", " emas ", " ham ", " qanday ")
+    padded = f" {sample} "
+    en_score = sum(padded.count(word) for word in en_words)
+    uz_score = sum(padded.count(word) for word in uz_words)
+    if uz_score > en_score:
+        return "uz-Latn"
+    if en_score:
+        return "en"
+    return "unknown"
 
 def parse_html(html: str, url: str) -> ParsedDocument:
     tree = HTMLParser(html)
