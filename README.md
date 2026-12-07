@@ -211,6 +211,35 @@ python -m easysearch.ranking.pagerank
 Only crawl sites that permit it, and configure a real crawler contact in the
 User-Agent before starting.
 
+
+
+## Stage 7: FastAPI search interface
+
+Run the web application locally:
+
+```bash
+uvicorn easysearch.web.app:app --reload
+```
+
+Open `http://127.0.0.1:8000/search`. The responsive interface includes a
+minimal search page, highlighted result snippets, result counts, and pagination.
+The JSON endpoint is available at `/api/search?q=O%27zbekiston&limit=10`;
+`/health` provides a lightweight service/database connectivity check.
+
+Optional query parameters:
+
+- `q`: search text (up to 300 characters).
+- `limit`: JSON page size from 1 to 50 (default 10).
+- `offset`: JSON result offset (default 0).
+- `language`: `uz-Latn`, `uz-Cyrl`, `ru`, `en`, or `unknown`.
+- HTML pagination uses `page` and `language`.
+
+The interface searches only the local SQLite index; it does not fetch the live
+web for each query. Crawl permitted sites, run the indexer, and refresh PageRank
+before expecting those pages to appear. Set `EASYSEARCH_DB_PATH` if the
+database is stored outside the default project data directory. The API and
+HTML interface need no API keys or paid services.
+
 ## Delivery stages
 
 1. Project structure, requirements, configuration, and SQLite schema.
@@ -219,7 +248,7 @@ User-Agent before starting.
 4. Uzbek normalization, transliteration, stemming, stopwords, and tests. (implemented)
 5. Query parsing, BM25 search, and snippets. (implemented)
 6. PageRank and final ranking. (implemented)
-7. FastAPI search interface.
+7. FastAPI search interface. (implemented)
 8. Typo correction, autocomplete, and performance tuning.
 9. Scaling and optional JS rendering/search-backend migration.
 
