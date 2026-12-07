@@ -53,6 +53,8 @@ def initialize_database(database_path: Path | str | None = None) -> None:
             connection.execute("ALTER TABLE pages ADD COLUMN duplicate_of_page_id INTEGER REFERENCES pages(page_id) ON DELETE SET NULL")
         if "indexed_at" not in columns:
             connection.execute("ALTER TABLE pages ADD COLUMN indexed_at TEXT")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_pages_indexed_at ON pages(indexed_at)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_pages_duplicate ON pages(duplicate_of_page_id)")
         connection.execute("UPDATE schema_version SET version = 3")
         connection.commit()
         logger.info("EasySearch database initialized at %s", database_path or config.database_path)
