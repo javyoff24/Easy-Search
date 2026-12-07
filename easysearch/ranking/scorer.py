@@ -1,10 +1,12 @@
-"""Classical result scoring and host-level diversity."""
+"""Calibrated classical ranking and host-level diversity."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from statistics import median
 from urllib.parse import urlsplit
 
-from easysearch.query.normalize import query_variants, tokenize
+from easysearch.query.normalize import normalize_text, query_variants, tokenize
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,35 +35,63 @@ def title_match_score(query: str, title: str) -> float:
     variants = [terms for terms in variants if terms]
     if not variants:
         return 0.0
-    # Script variants are alternatives, not extra required query terms.
     return max(len(terms & title_terms) / len(terms) for terms in variants)
+
+
+def exact_phrase_score(query: str, candidate: Candidate) -> float:
+    """Small deterministic boost for a literal query phrase in title/description."""
+    phrases = [normalize_text(value) for value in query_variants(query)]
+    fields = (normalize_text(candidate.title), normalize_text(candidate.description))
+    if not any(phrase and phrase in field for phrase in phrases for field in fields):
+        return 0.0
+    return 1.0
+
+
+def _bm25_relevance(ranks: list[float]) -> list[float]:
+    """Map SQLite's lower-is-better BM25 values to smooth [0, 1] relevance.
+
+    A median distance scale avoids min/max normalization where one outlier can
+    flatten nearly every other candidate to zero.
+    """
+    if not ranks:
+        return []
+    best = min(ranks)
+    distances = [max(0.0, value - best) for value in ranks]
+    positive = [value for value in distances if value > 0]
+    scale = median(positive) if positive else 1.0
+    scale = max(scale, 1e-12)
+    return [math.exp(-distance / scale) for distance in distances]
 
 
 def score_candidates(query: str, candidates: list[Candidate], *,
                      bm25_weight: float = 1.0,
                      pagerank_weight: float = 0.15,
-                     title_weight: float = 0.25) -> list[ScoredCandidate]:
-    """Combine normalized BM25 relevance, PageRank, and title coverage."""
+                     title_weight: float = 0.25,
+                     exact_phrase_weight: float = 0.10) -> list[ScoredCandidate]:
+    """Blend robust BM25 relevance, PageRank, title coverage, and phrase match."""
     if not candidates:
         return []
-    ranks = [item.bm25_rank for item in candidates]
-    best, worst = min(ranks), max(ranks)
-    rank_span = worst - best
-    max_pr = max((max(0.0, item.pagerank) for item in candidates), default=0.0)
-    weight_total = max(0.0, bm25_weight) + max(0.0, pagerank_weight) + max(0.0, title_weight)
+    bm25_scores = _bm25_relevance([item.bm25_rank for item in candidates])
+    # Log compression prevents a few high-PageRank hubs dominating relevance.
+    pr_values = [math.log1p(max(0.0, item.pagerank)) for item in candidates]
+    max_pr = max(pr_values, default=0.0)
+    pr_scores = [value / max_pr if max_pr else 0.0 for value in pr_values]
+    weights = [max(0.0, value) for value in
+               (bm25_weight, pagerank_weight, title_weight, exact_phrase_weight)]
+    weight_total = sum(weights)
     if weight_total == 0:
+        weights = [1.0, 0.0, 0.0, 0.0]
         weight_total = 1.0
-        bm25_weight, pagerank_weight, title_weight = 1.0, 0.0, 0.0
 
     scored: list[ScoredCandidate] = []
-    for item in candidates:
-        bm25_score = 1.0 if rank_span == 0 else (worst - item.bm25_rank) / rank_span
-        pagerank_score = max(0.0, item.pagerank) / max_pr if max_pr else 0.0
+    for item, bm25_score, pagerank_score in zip(candidates, bm25_scores, pr_scores):
         title_score = title_match_score(query, item.title)
+        phrase_score = exact_phrase_score(query, item)
         score = (
-            max(0.0, bm25_weight) * bm25_score
-            + max(0.0, pagerank_weight) * pagerank_score
-            + max(0.0, title_weight) * title_score
+            weights[0] * bm25_score
+            + weights[1] * pagerank_score
+            + weights[2] * title_score
+            + weights[3] * phrase_score
         ) / weight_total
         scored.append(ScoredCandidate(item, score))
     return sorted(scored, key=lambda row: (-row.score, row.candidate.page_id))
