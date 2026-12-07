@@ -1,0 +1,57 @@
+"""SQLite connection and schema initialization helpers."""
+from __future__ import annotations
+
+import logging
+import sqlite3
+from pathlib import Path
+
+from easysearch.config import config
+
+logger = logging.getLogger(__name__)
+SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+
+
+def connect(database_path: Path | str | None = None) -> sqlite3.Connection:
+    """Open a SQLite connection with foreign keys and concurrency settings."""
+    raw_path = str(database_path if database_path is not None else config.database_path)
+    if raw_path != ":memory:":
+        Path(raw_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+
+    connection = sqlite3.connect(
+        raw_path,
+        timeout=30.0,
+        isolation_level="DEFERRED",
+        check_same_thread=False,
+    )
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 30000")
+    connection.execute("PRAGMA journal_mode = WAL")
+    connection.execute("PRAGMA synchronous = NORMAL")
+    return connection
+
+
+def initialize_database(database_path: Path | str | None = None) -> None:
+    """Create the Stage 1 schema; fail clearly if this SQLite lacks FTS5."""
+    connection = connect(database_path)
+    try:
+        schema = SCHEMA_PATH.read_text(encoding="utf-8")
+        try:
+            connection.executescript(schema)
+        except sqlite3.OperationalError as exc:
+            message = str(exc).lower()
+            if "fts5" in message or "no such module" in message:
+                raise RuntimeError(
+                    "This Python SQLite build does not include FTS5. "
+                    "Use Python linked against an SQLite build with FTS5 enabled."
+                ) from exc
+            raise
+        connection.commit()
+        logger.info("EasySearch database initialized at %s", database_path or config.database_path)
+    finally:
+        connection.close()
+
+
+def get_connection(database_path: Path | str | None = None) -> sqlite3.Connection:
+    """Return a new connection for a crawler, indexer, or web request."""
+    return connect(database_path)
