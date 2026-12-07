@@ -21,6 +21,15 @@ def test_extract_links_normalizes_and_respects_allowlist(tmp_path):
     assert links == [("https://example.com/about", "About")]
 
 
+def test_link_extraction_has_per_page_limit(tmp_path):
+    crawler = AsyncCrawler(
+        CrawlerConfig(allowed_domains=("example.com",), max_depth=2, max_links_per_page=2),
+        database_path=tmp_path / "links.sqlite3",
+    )
+    html = "".join(f'<a href="/{i}">Link {i}</a>' for i in range(10))
+    assert len(crawler._extract_links("https://example.com/", html, 0)) == 2
+
+
 def test_store_page_persists_raw_html(tmp_path):
     db = tmp_path / "pages.sqlite3"
     initialize_database(db)
