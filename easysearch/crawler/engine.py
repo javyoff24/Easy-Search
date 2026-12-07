@@ -150,10 +150,12 @@ class AsyncCrawler:
                 html = response.content.decode(response.encoding or "utf-8", errors="replace")
             except LookupError:
                 html = response.content.decode("utf-8", errors="replace")
-            self._store_page(current, depth, response.status_code, html)
+            page_id = self._store_page(current, depth, response.status_code, html)
             discovered = self._extract_links(current, html, depth)
             if discovered:
-                self.stats["discovered"] += self.frontier.enqueue_many(discovered)
+                self._store_links(page_id, discovered)
+                queue_items = [(target, depth + 1, current) for target, _anchor in discovered]
+                self.stats["discovered"] += self.frontier.enqueue_many(queue_items)
             return "done"
         return "Too many redirects"
 
@@ -196,7 +198,7 @@ class AsyncCrawler:
                     await asyncio.sleep(self.config.retry_backoff_seconds * (2 ** attempt))
             return "Request failed after retries"
 
-    def _store_page(self, url: str, depth: int, status_code: int, html: str) -> None:
+    def _store_page(self, url: str, depth: int, status_code: int, html: str) -> int:
         digest = hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest()
         host = urlsplit(url).hostname or ""
         connection = get_connection(self.database_path)
@@ -211,14 +213,29 @@ class AsyncCrawler:
                 (url, url, host, digest, status_code, depth, html),
             )
             connection.commit()
+            row = connection.execute("SELECT page_id FROM pages WHERE url = ?", (url,)).fetchone()
+            return int(row["page_id"])
         finally:
             connection.close()
 
-    def _extract_links(self, source_url: str, html: str, depth: int) -> list[tuple[str, int, str | None]]:
+    def _store_links(self, source_page_id: int, links: list[tuple[str, str]]) -> None:
+        connection = get_connection(self.database_path)
+        try:
+            connection.executemany(
+                """INSERT INTO links(source_page_id, target_url, anchor_text)
+                   VALUES(?, ?, ?) ON CONFLICT(source_page_id, target_url)
+                   DO UPDATE SET anchor_text=excluded.anchor_text""",
+                [(source_page_id, target, anchor) for target, anchor in links],
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+    def _extract_links(self, source_url: str, html: str, depth: int) -> list[tuple[str, str]]:
         if depth >= self.config.max_depth:
             return []
         tree = HTMLParser(html)
-        results = []
+        results: list[tuple[str, str]] = []
         seen = set()
         for node in tree.css("a[href]"):
             target = normalize_url(node.attributes.get("href", ""), source_url)
@@ -229,5 +246,5 @@ class AsyncCrawler:
             if not is_allowed_domain(host, self.config.allowed_domains):
                 continue
             anchor = " ".join(node.text(strip=True).split())[:500]
-            results.append((target, depth + 1, source_url + "#" + anchor if anchor else source_url))
+            results.append((target, anchor))
         return results
