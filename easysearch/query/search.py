@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from easysearch.config import config
 from easysearch.db.database import get_connection, initialize_database
 from easysearch.query.normalize import query_variants, tokenize
+from easysearch.query.spell import autocomplete as vocabulary_autocomplete, correct_query
 from easysearch.ranking.scorer import Candidate, diversify_by_domain, score_candidates
 _FTS_SPECIAL = re.compile(r'["*:^{}()]')
 _CANDIDATE_POOL_MAX = 5000
@@ -28,6 +29,7 @@ class SearchResponse:
     results: tuple[SearchResult, ...]
     limit: int
     offset: int
+    suggestion: str | None = None
 
 def _quote_token(token: str) -> str:
     safe = _FTS_SPECIAL.sub(" ", token).strip()
@@ -51,7 +53,7 @@ class SearchEngine:
         self.max_limit = max(1, int(max_limit))
         self.candidate_pool_max = max(100, int(candidate_pool_max))
 
-    def search(self, query: str, limit: int = 10, offset: int = 0, language: str | None = None) -> SearchResponse:
+    def _search_exact(self, query: str, limit: int = 10, offset: int = 0, language: str | None = None) -> SearchResponse:
         cleaned = (query or "").strip()
         safe_limit = min(self.max_limit, max(1, int(limit)))
         safe_offset = max(0, int(offset))
@@ -114,6 +116,40 @@ class SearchEngine:
             raise
         finally:
             connection.close()
+
+
+    def suggest(self, prefix: str, limit: int = 8) -> list[str]:
+        """Get autocomplete suggestions from the local FTS vocabulary."""
+        if not (prefix or "").strip():
+            return []
+        initialize_database(self.database_path)
+        connection = get_connection(self.database_path)
+        try:
+            return vocabulary_autocomplete(connection, prefix, limit)
+        finally:
+            connection.close()
+
+    def search(self, query: str, limit: int = 10, offset: int = 0,
+               language: str | None = None) -> SearchResponse:
+        """Retry a zero-hit query with conservative offline spelling correction."""
+        cleaned = (query or "").strip()
+        response = self._search_exact(cleaned, limit, offset, language)
+        if response.total or not cleaned or offset:
+            return response
+        initialize_database(self.database_path)
+        connection = get_connection(self.database_path)
+        try:
+            corrected = correct_query(connection, cleaned)
+        finally:
+            connection.close()
+        if not corrected or corrected.casefold() == cleaned.casefold():
+            return response
+        retry = self._search_exact(corrected, limit, offset, language)
+        if not retry.total:
+            return response
+        return SearchResponse(cleaned, retry.total, retry.results, retry.limit,
+                              retry.offset, suggestion=corrected)
+
 
 def search(query: str, limit: int = 10, offset: int = 0, language: str | None = None, database_path=None) -> SearchResponse:
     return SearchEngine(database_path=database_path).search(query, limit=limit, offset=offset, language=language)
