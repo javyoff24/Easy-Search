@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="EasySearch — Uzbek, Russian va English sahifalari uchun klassik qidiruv tizimi.">
+  <title>{% if query %}{{ query }} — {% endif %}EasySearch</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/search" aria-label="EasySearch bosh sahifa"><span class="brand-mark">e</span>EasySearch</a>
+    <span class="top-note">Klassik qidiruv. Ortiqcha shovqinsiz.</span>
+  </header>
+  <main class="shell">
+    <section class="hero {% if query %}hero-compact{% endif %}">
+      {% if not query %}
+        <div class="eyebrow">Ochiq manbali qidiruv tizimi</div>
+        <h1>Internetni <span>oson</span> qidiring.</h1>
+        <p class="subtitle">O‘zbek, Русский va English sahifalar orasidan keraklisini toping.</p>
+      {% else %}
+        <h1 class="results-heading">Qidiruv natijalari</h1>
+      {% endif %}
+      <form class="search-form" action="/search" method="get" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+        <input type="search" name="q" value="{{ query }}" placeholder="Nimani qidirmoqchisiz?" aria-label="Qidiruv so‘rovi" maxlength="300" autofocus>
+        {% if language %}<input type="hidden" name="language" value="{{ language }}">{% endif %}
+        <button type="submit">Qidirish</button>
+      </form>
+      {% if query %}
+        <div class="meta-row">
+          <span>{{ response.total }} ta natija</span>
+          {% if language %}<span>Til: {{ language }}</span>{% endif %}
+          <a href="/search">Yangi qidiruv</a>
+        </div>
+      {% endif %}
+    </section>
+
+    {% if query %}
+      <section class="results" aria-live="polite">
+        {% for item in response.results %}
+          <article class="result">
+            <div class="result-url"><span class="url-dot"></span>{{ item.url }}</div>
+            <h2><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h2>
+            {% if item.snippet %}<p class="snippet">{{ highlight(item.snippet) }}</p>{% elif item.description %}<p class="snippet">{{ item.description }}</p>{% endif %}
+            <div class="result-foot"><span>{{ item.language }}</span>{% if item.published_at %}<span>{{ item.published_at }}</span>{% endif %}</div>
+          </article>
+        {% else %}
+          <div class="empty">
+            <div class="empty-icon">⌕</div>
+            <h2>Natija topilmadi</h2>
+            <p>Boshqa so‘z bilan qidirib ko‘ring yoki so‘rov imlosini tekshiring.</p>
+          </div>
+        {% endfor %}
+      </section>
+      {% if response.total > 10 %}
+        <nav class="pagination" aria-label="Sahifalar">
+          {% if page > 1 %}<a href="/search?q={{ query | urlencode }}&page={{ page - 1 }}{% if language %}&language={{ language }}{% endif %}">← Oldingi</a>{% endif %}
+          <span>{{ page }} / {{ pages }}</span>
+          {% if page < pages %}<a href="/search?q={{ query | urlencode }}&page={{ page + 1 }}{% if language %}&language={{ language }}{% endif %}">Keyingi →</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <div class="features">
+        <div><span class="feature-icon">⌕</span><strong>Aniq qidiruv</strong><p>BM25 asosidagi klassik relevантlik.</p></div>
+        <div><span class="feature-icon">↗</span><strong>Ko‘p tilli</strong><p>O‘zbek lotin, kirill, rus va ingliz.</p></div>
+        <div><span class="feature-icon">◎</span><strong>Mustaqil</strong><p>AI, pullik API yoki API kalitlarisiz.</p></div>
+      </div>
+    {% endif %}
+  </main>
+  <footer><span>© EasySearch</span><span>Ochiq manbali · Bepul · Klassik IR</span></footer>
+</body>
+</html>
