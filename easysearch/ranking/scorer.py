@@ -28,13 +28,13 @@ class ScoredCandidate:
 
 def title_match_score(query: str, title: str) -> float:
     """Fraction of distinct query terms present in the title."""
-    query_terms: set[str] = set()
-    for variant in query_variants(query):
-        query_terms.update(tokenize(variant))
-    if not query_terms:
-        return 0.0
     title_terms = set(tokenize(title))
-    return len(query_terms & title_terms) / len(query_terms)
+    variants = [set(tokenize(variant)) for variant in query_variants(query)]
+    variants = [terms for terms in variants if terms]
+    if not variants:
+        return 0.0
+    # Script variants are alternatives, not extra required query terms.
+    return max(len(terms & title_terms) / len(terms) for terms in variants)
 
 
 def score_candidates(query: str, candidates: list[Candidate], *,
