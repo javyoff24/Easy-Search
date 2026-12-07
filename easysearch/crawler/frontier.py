@@ -45,10 +45,10 @@ class Frontier:
         connection = get_connection(self.database_path)
         try:
             connection.execute("BEGIN IMMEDIATE")
-            done = connection.execute(
-                "SELECT COUNT(*) FROM crawl_queue WHERE status='done'"
+            reserved = connection.execute(
+                "SELECT COUNT(*) FROM crawl_queue WHERE status IN ('done', 'fetching')"
             ).fetchone()[0]
-            if done >= max_pages:
+            if reserved >= max_pages:
                 connection.execute("UPDATE crawl_queue SET status='skipped', last_error='Maximum page limit reached' WHERE status='queued'")
                 connection.commit()
                 return None
