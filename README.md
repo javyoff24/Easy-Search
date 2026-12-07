@@ -107,11 +107,29 @@ On Windows PowerShell, use `$env:EASYSEARCH_ALLOWED_DOMAINS="example.com"` and s
 
 The crawler uses a persistent robots.txt cache (24-hour TTL), fails closed if robots.txt cannot be fetched, obeys the configured delay and any robots Crawl-delay, rechecks robots rules on redirects, restricts requests to public hosts, streams responses under the configured byte limit, and retries transient HTTP/network failures with exponential backoff. The allowlist is recommended for early runs. Do not use it against sites without permission.
 
+## Stage 3: parse and index crawled pages
+
+After the crawler has saved HTML, build the searchable FTS5 index:
+
+```bash
+python -m easysearch.indexer.cli
+```
+
+The parser extracts the title, meta description, headings, main text, canonical URL and publication date. It detects Uzbek Latin/Cyrillic, Russian and English using deterministic language detection plus Uzbek-specific script/word rules. FTS5 indexes title, headings, body and URL. Exact normalized-text duplicates are retained in the pages table but only one copy is placed in the search index; duplicate rows point to their original page. New crawls mark the page as pending for re-indexing.
+
+To rebuild all parsed fields and the FTS index from stored HTML:
+
+```bash
+python -m easysearch.indexer.cli --rebuild
+```
+
+Use `--batch-size 250` to adjust the number of pages processed per batch. The parser does not execute JavaScript; pages requiring client-side rendering are outside this stage.
+
 ## Delivery stages
 
 1. Project structure, requirements, configuration, and SQLite schema.
 2. Async crawler, persistent frontier, robots.txt, and per-domain rate limits.
-3. HTML parser, FTS5 indexing, and content deduplication.
+3. HTML parser, FTS5 indexing, and content deduplication. (implemented)
 4. Uzbek normalization, transliteration, stemming, stopwords, and tests.
 5. Query parsing, BM25 search, and snippets.
 6. PageRank and final ranking.
