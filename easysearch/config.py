@@ -22,7 +22,7 @@ def _csv_env(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
 
 @dataclass(frozen=True, slots=True)
 class CrawlerConfig:
-    """Politeness, concurrency, and crawl-boundary settings."""
+    """Politeness, concurrency, and bounded-resource settings."""
     workers: int = 20
     per_domain_delay_seconds: float = 1.0
     request_timeout_seconds: float = 20.0
@@ -32,6 +32,8 @@ class CrawlerConfig:
     max_page_bytes: int = 2 * 1024 * 1024
     max_depth: int = 5
     max_pages: int = 10_000
+    max_links_per_page: int = 500
+    max_queued_urls: int = 100_000
     user_agent: str = (
         "EasySearchBot/0.1 (+https://example.org/easysearch-bot; "
         "contact: replace-this-with-your-contact)"
@@ -47,7 +49,7 @@ class CrawlerConfig:
     def from_env(cls) -> "CrawlerConfig":
         """Build crawler settings from environment variables."""
         return cls(
-            workers=max(1, int(os.getenv("EASYSEARCH_WORKERS", "20"))),
+            workers=min(64, max(1, int(os.getenv("EASYSEARCH_WORKERS", "20")))),
             per_domain_delay_seconds=max(0.0, float(os.getenv("EASYSEARCH_DOMAIN_DELAY", "1.0"))),
             request_timeout_seconds=max(1.0, float(os.getenv("EASYSEARCH_REQUEST_TIMEOUT", "20"))),
             connect_timeout_seconds=max(1.0, float(os.getenv("EASYSEARCH_CONNECT_TIMEOUT", "8"))),
@@ -56,6 +58,8 @@ class CrawlerConfig:
             max_page_bytes=max(1024, int(os.getenv("EASYSEARCH_MAX_PAGE_BYTES", str(2 * 1024 * 1024)))),
             max_depth=max(0, int(os.getenv("EASYSEARCH_MAX_DEPTH", "5"))),
             max_pages=max(1, int(os.getenv("EASYSEARCH_MAX_PAGES", "10000"))),
+            max_links_per_page=max(1, int(os.getenv("EASYSEARCH_MAX_LINKS_PER_PAGE", "500"))),
+            max_queued_urls=max(1, int(os.getenv("EASYSEARCH_MAX_QUEUED_URLS", "100000"))),
             user_agent=os.getenv(
                 "EASYSEARCH_USER_AGENT",
                 "EasySearchBot/0.1 (+https://example.org/easysearch-bot; "
@@ -68,7 +72,7 @@ class CrawlerConfig:
 
 @dataclass(frozen=True, slots=True)
 class RankingConfig:
-    """Configurable weights for the later classical ranking pipeline."""
+    """Configurable weights for the classical ranking pipeline."""
     bm25_weight: float = 1.0
     pagerank_weight: float = 0.15
     title_match_weight: float = 0.25
