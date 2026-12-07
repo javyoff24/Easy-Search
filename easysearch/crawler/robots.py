@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
@@ -50,7 +51,7 @@ class RobotsManager:
             fresh = False
             if row and row["robots_checked_at"]:
                 try:
-                    checked = __import__("datetime").datetime.fromisoformat(row["robots_checked_at"]).timestamp()
+                    checked = datetime.fromisoformat(row["robots_checked_at"]).replace(tzinfo=timezone.utc).timestamp()
                     fresh = now - checked < ROBOTS_TTL_SECONDS
                 except ValueError:
                     fresh = False
@@ -67,7 +68,7 @@ class RobotsManager:
         try:
             response = await client.get(robots_url, headers={"Accept": "text/plain"})
             if response.status_code in (401, 403):
-                text = "User-agent: *\\nDisallow: /"
+                text = "User-agent: *\nDisallow: /"
                 allowed = 0
             elif response.status_code == 404:
                 text, allowed = "", 1
