@@ -34,7 +34,17 @@ class PageIndexer:
             retry_clause = "" if retry_failed else "AND index_error IS NULL"
             rows = connection.execute(
                 f"""SELECT page_id, url, raw_html FROM pages
-                    WHERE raw_html <> '' AND indexed_at IS NULL {retry_clause}
+                    WHERE raw_html <> ''
+                      AND (
+                        indexed_at IS NULL
+                        OR (
+                          duplicate_of_page_id IS NULL
+                          AND NOT EXISTS (
+                            SELECT 1 FROM pages_fts WHERE pages_fts.rowid = pages.page_id
+                          )
+                        )
+                      )
+                      {retry_clause}
                     ORDER BY page_id LIMIT ?""", (batch_size,)
             ).fetchall()
             for row in rows:
