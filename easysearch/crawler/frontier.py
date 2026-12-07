@@ -1,4 +1,4 @@
-"""SQLite-backed persistent crawl frontier."""
+"""SQLite-backed persistent crawl frontier with queue backpressure."""
 from __future__ import annotations
 
 import logging
@@ -14,29 +14,42 @@ class Frontier:
     def __init__(self, database_path=None):
         self.database_path = database_path
 
-    def enqueue(self, url: str, depth: int, discovered_from: str | None = None, priority: float = 0.0) -> bool:
-        connection = get_connection(self.database_path)
-        try:
-            cursor = connection.execute(
-                """INSERT OR IGNORE INTO crawl_queue(url, priority, depth, discovered_from)
-                   VALUES(?, ?, ?, ?)""",
-                (url, priority, depth, discovered_from),
-            )
-            connection.commit()
-            return cursor.rowcount > 0
-        finally:
-            connection.close()
+    def enqueue(self, url: str, depth: int, discovered_from: str | None = None,
+                priority: float = 0.0, max_queued: int | None = None) -> bool:
+        return self.enqueue_many([(url, depth, discovered_from)], max_queued=max_queued) == 1
 
-    def enqueue_many(self, items: list[tuple[str, int, str | None]]) -> int:
+    def enqueue_many(self, items: list[tuple[str, int, str | None]],
+                     max_queued: int | None = None) -> int:
+        """Insert a batch atomically, stopping at the configured pending-queue cap."""
+        if not items:
+            return 0
         connection = get_connection(self.database_path)
+        added = 0
         try:
-            before = connection.total_changes
-            connection.executemany(
-                "INSERT OR IGNORE INTO crawl_queue(url, depth, discovered_from) VALUES(?, ?, ?)",
-                items,
-            )
+            connection.execute("BEGIN IMMEDIATE")
+            remaining = None
+            if max_queued is not None:
+                queued = int(connection.execute(
+                    "SELECT COUNT(*) FROM crawl_queue WHERE status IN ('queued','fetching')"
+                ).fetchone()[0])
+                remaining = max(0, max_queued - queued)
+            for url, depth, source in items:
+                if remaining is not None and remaining <= 0:
+                    break
+                cursor = connection.execute(
+                    """INSERT OR IGNORE INTO crawl_queue(url, depth, discovered_from)
+                       VALUES(?, ?, ?)""",
+                    (url, depth, source),
+                )
+                if cursor.rowcount:
+                    added += 1
+                    if remaining is not None:
+                        remaining -= 1
             connection.commit()
-            return connection.total_changes - before
+            return added
+        except Exception:
+            connection.rollback()
+            raise
         finally:
             connection.close()
 
@@ -117,5 +130,16 @@ class Frontier:
             return int(connection.execute(
                 "SELECT COUNT(*) FROM crawl_queue WHERE status='queued'"
             ).fetchone()[0])
+        finally:
+            connection.close()
+
+    def status_counts(self) -> dict[str, int]:
+        """Return queue counts for monitoring without loading queue rows."""
+        connection = get_connection(self.database_path)
+        try:
+            rows = connection.execute(
+                "SELECT status, COUNT(*) AS total FROM crawl_queue GROUP BY status"
+            ).fetchall()
+            return {row["status"]: int(row["total"]) for row in rows}
         finally:
             connection.close()
