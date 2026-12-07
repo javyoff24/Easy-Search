@@ -37,7 +37,8 @@ class PageIndexer:
                 try:
                     doc = parse_html(row["raw_html"], row["url"])
                     if not doc.clean_text:
-                        connection.execute("UPDATE pages SET indexed_at=CURRENT_TIMESTAMP WHERE page_id=?", (row["page_id"],))
+                        connection.execute("DELETE FROM pages_fts WHERE rowid=?", (row["page_id"],))
+                        connection.execute("UPDATE pages SET duplicate_of_page_id=NULL, indexed_at=CURRENT_TIMESTAMP WHERE page_id=?", (row["page_id"],))
                         empty += 1
                         continue
                     duplicate = connection.execute(
@@ -71,7 +72,7 @@ class PageIndexer:
                            ) WHERE target_url=?""", (doc.url,)
                     )
                     connection.commit()
-                except (sqlite3.Error, ValueError, TypeError) as exc:
+                except Exception as exc:
                     connection.rollback()
                     logger.exception("Could not index page %s: %s", row["url"], exc)
                     connection.execute("UPDATE pages SET indexed_at=CURRENT_TIMESTAMP WHERE page_id=?", (row["page_id"],))
