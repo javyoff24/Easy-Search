@@ -276,3 +276,50 @@ weights or increasing crawler concurrency.
 9. Scaling and optional JS rendering/search-backend migration.
 
 Each stage is delivered for review before moving to the next.
+
+## Stage 9: bounded crawling, batch indexing, and operations
+
+The crawler now applies backpressure instead of allowing discovered links to
+grow the pending queue without a limit. It caps links extracted from one page,
+caps the combined queued/in-flight frontier, and reports dropped discoveries.
+Worker concurrency is capped at 64 even when configured from the environment.
+Defaults are deliberately conservative for a single laptop.
+
+Additional environment variables:
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `EASYSEARCH_MAX_LINKS_PER_PAGE` | `500` | Maximum allowed links extracted from one HTML page |
+| `EASYSEARCH_MAX_QUEUED_URLS` | `100000` | Maximum queued plus in-flight URLs |
+| `EASYSEARCH_WORKERS` | `20` (hard cap 64) | Concurrent workers |
+
+The crawler summary includes fetched/failed/skipped counts, discovered URLs,
+queue drops, remaining queued items, elapsed time, and pages per second.
+The indexer now commits each bounded batch once, with per-page savepoints so a
+single malformed document does not discard other successful pages in that batch.
+Tune indexing with `python -m easysearch.indexer.cli --batch-size 250`;
+increase batch size gradually because each batch retains its raw HTML rows in
+memory while parsing.
+
+Useful operational checks:
+
+```bash
+# Crawl a small permitted domain first
+EASYSEARCH_MAX_PAGES=1000 EASYSEARCH_MAX_QUEUED_URLS=5000 \
+  python -m easysearch.crawler.cli --seed https://permitted.example/
+
+# Index in moderate batches
+python -m easysearch.indexer.cli --batch-size 250
+
+# Optimize FTS5 and SQLite planner statistics
+python -m easysearch.query.maintenance
+```
+
+SQLite WAL is appropriate for a single-node deployment and modest write
+concurrency. It is not a distributed queue or a horizontally scalable storage
+cluster. NetworkX PageRank also loads the link graph into memory; very large
+corpora need a disk-backed/distributed graph algorithm or a different graph
+store. For a multi-machine crawler, split work by host/domain and move the
+frontier, page store, and graph to services designed for concurrent distributed
+access before increasing worker counts. Do not simply raise concurrency: keep
+robots rules and host delays authoritative.
