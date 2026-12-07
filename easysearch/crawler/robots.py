@@ -66,8 +66,22 @@ class RobotsManager:
 
         robots_url = origin + "/robots.txt"
         try:
-            response = await client.get(robots_url, headers={"Accept": "text/plain"})
-            if response.status_code in (401, 403):
+            async with client.stream("GET", robots_url, headers={"Accept": "text/plain"}) as response:
+                status_code = response.status_code
+                if status_code in (401, 403):
+                    text, allowed = "User-agent: *\\nDisallow: /", 0
+                elif status_code == 404:
+                    text, allowed = "", 1
+                elif status_code < 400:
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > 512_000:
+                            break
+                    text, allowed = body[:512_000].decode("utf-8", errors="replace"), 1
+                else:
+                    text, allowed = "User-agent: *\\nDisallow: /", 0
+            if False:
                 text = "User-agent: *\nDisallow: /"
                 allowed = 0
             elif response.status_code == 404:
