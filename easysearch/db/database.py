@@ -53,6 +53,10 @@ def initialize_database(database_path: Path | str | None = None) -> None:
             connection.execute("ALTER TABLE pages ADD COLUMN duplicate_of_page_id INTEGER REFERENCES pages(page_id) ON DELETE SET NULL")
         if "indexed_at" not in columns:
             connection.execute("ALTER TABLE pages ADD COLUMN indexed_at TEXT")
+        if "index_error" not in columns:
+            connection.execute("ALTER TABLE pages ADD COLUMN index_error TEXT")
+        if "index_attempts" not in columns:
+            connection.execute("ALTER TABLE pages ADD COLUMN index_attempts INTEGER NOT NULL DEFAULT 0")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pages_indexed_at ON pages(indexed_at)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pages_duplicate ON pages(duplicate_of_page_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pages_search_filter ON pages(duplicate_of_page_id, language, page_id)")
