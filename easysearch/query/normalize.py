@@ -50,7 +50,7 @@ def latin_to_cyrillic(value: str) -> str:
     i = 0
     while i < len(text):
         pair = text[i:i + 2]
-        if pair in ("sh", "ch", "ng", "o'", "g'"):
+        if pair in ("sh", "ch", "ng", "ya", "yu", "o\u0027", "g\u0027"):
             out.append(_LATIN_TO_CYR[pair])
             i += 2
             continue
