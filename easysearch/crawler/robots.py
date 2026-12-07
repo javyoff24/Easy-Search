@@ -1,6 +1,7 @@
 """Cached robots.txt policy handling (RFC 9309-compatible parser)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
@@ -33,8 +34,18 @@ class RobotsManager:
         self.config = config
         self.database_path = database_path
         self._cache: dict[str, RobotsPolicy] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
 
     async def policy(self, client: httpx.AsyncClient, origin_url: str) -> RobotsPolicy:
+        parts = urlsplit(origin_url)
+        origin = urlunsplit((parts.scheme, parts.netloc, "", "", ""))
+        lock = self._locks.setdefault(origin, asyncio.Lock())
+        async with lock:
+            if origin in self._cache:
+                return self._cache[origin]
+            return await self._load_policy(client, origin_url)
+
+    async def _load_policy(self, client: httpx.AsyncClient, origin_url: str) -> RobotsPolicy:
         parts = urlsplit(origin_url)
         origin = urlunsplit((parts.scheme, parts.netloc, "", "", ""))
         host = parts.hostname or ""
