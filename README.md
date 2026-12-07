@@ -180,6 +180,37 @@ because the index currently stores original forms. Applying stems only to
 queries could reduce recall; a later indexing upgrade can add matching
 normalized fields on both sides.
 
+
+## Stage 6: PageRank and blended ranking
+
+After crawling and indexing, calculate PageRank from the internal link graph:
+
+```bash
+python -m easysearch.ranking.pagerank
+```
+
+The command stores PageRank scores in `pages.pagerank`. Search results now
+combine normalized FTS5 BM25 relevance, PageRank, and title-term coverage.
+The default weights are configurable in `RankingConfig`. Results are then
+diversified with a configurable maximum number of results per hostname.
+
+The search API's `score` is the blended score (higher is better); the raw BM25
+rank remains an internal retrieval signal (lower is better). PageRank must be
+recalculated after a substantial crawl/index update to reflect newly discovered
+links. The candidate ranking pool is capped at 5,000 matches to bound memory
+use on a normal laptop.
+
+Suggested local workflow:
+
+```bash
+python -m easysearch.crawler.cli --seed https://permitted.example/
+python -m easysearch.indexer.cli
+python -m easysearch.ranking.pagerank
+```
+
+Only crawl sites that permit it, and configure a real crawler contact in the
+User-Agent before starting.
+
 ## Delivery stages
 
 1. Project structure, requirements, configuration, and SQLite schema.
@@ -187,7 +218,7 @@ normalized fields on both sides.
 3. HTML parser, FTS5 indexing, and content deduplication. (implemented)
 4. Uzbek normalization, transliteration, stemming, stopwords, and tests. (implemented)
 5. Query parsing, BM25 search, and snippets. (implemented)
-6. PageRank and final ranking.
+6. PageRank and final ranking. (implemented)
 7. FastAPI search interface.
 8. Typo correction, autocomplete, and performance tuning.
 9. Scaling and optional JS rendering/search-backend migration.
