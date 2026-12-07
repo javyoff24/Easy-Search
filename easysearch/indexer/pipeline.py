@@ -134,7 +134,7 @@ class PageIndexer:
             connection.close()
         totals = IndexStats()
         while True:
-            batch = self.index_pending(batch_size)
+            batch = self.index_pending(batch_size, retry_failed=False)
             totals = IndexStats(totals.processed + batch.processed,
                 totals.indexed + batch.indexed, totals.duplicates + batch.duplicates,
                 totals.empty + batch.empty, totals.failed + batch.failed)
