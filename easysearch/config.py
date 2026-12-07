@@ -1,8 +1,4 @@
-"""Central configuration for EasySearch.
-
-All settings have safe laptop-friendly defaults. Environment variables can
-override commonly changed values. No API keys or paid services are used.
-"""
+"""Central configuration for EasySearch."""
 from __future__ import annotations
 
 import os
@@ -13,7 +9,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _csv_env(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
-    """Read a comma-separated environment variable as a clean tuple."""
     raw = os.getenv(name)
     if raw is None:
         return default
@@ -47,7 +42,6 @@ class CrawlerConfig:
 
     @classmethod
     def from_env(cls) -> "CrawlerConfig":
-        """Build crawler settings from environment variables."""
         return cls(
             workers=min(64, max(1, int(os.getenv("EASYSEARCH_WORKERS", "20")))),
             per_domain_delay_seconds=max(0.0, float(os.getenv("EASYSEARCH_DOMAIN_DELAY", "1.0"))),
@@ -72,26 +66,23 @@ class CrawlerConfig:
 
 @dataclass(frozen=True, slots=True)
 class RankingConfig:
-    """Configurable weights for the classical ranking pipeline."""
+    """Weights for the deterministic, non-ML result ranker."""
     bm25_weight: float = 1.0
     pagerank_weight: float = 0.15
     title_match_weight: float = 0.25
-    freshness_weight: float = 0.05
-    domain_trust_weight: float = 0.05
+    exact_phrase_weight: float = 0.10
     max_results_per_domain: int = 3
     pagerank_damping: float = 0.85
 
 
 @dataclass(frozen=True, slots=True)
 class EasySearchConfig:
-    """Top-level application configuration."""
     database_path: Path = PROJECT_ROOT / "data" / "easysearch.sqlite3"
     crawler: CrawlerConfig = field(default_factory=CrawlerConfig.from_env)
     ranking: RankingConfig = field(default_factory=RankingConfig)
 
     @classmethod
     def from_env(cls) -> "EasySearchConfig":
-        """Create application configuration, honoring EASYSEARCH_DB_PATH."""
         configured_path = os.getenv("EASYSEARCH_DB_PATH")
         return cls(
             database_path=Path(configured_path).expanduser() if configured_path else PROJECT_ROOT / "data" / "easysearch.sqlite3",
