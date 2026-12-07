@@ -41,7 +41,7 @@ class AsyncCrawler:
         self._stop = asyncio.Event()
         self._client: httpx.AsyncClient | None = None
         self.stats = {"fetched": 0, "failed": 0, "skipped": 0, "discovered": 0,
-                      "queue_dropped": 0}
+                      "not_enqueued": 0}
         self.elapsed_seconds = 0.0
 
     async def seed(self, urls: tuple[str, ...] | list[str]) -> int:
@@ -164,7 +164,7 @@ class AsyncCrawler:
                 queue_items = [(target, depth + 1, current) for target, _anchor in discovered]
                 added = self.frontier.enqueue_many(queue_items, max_queued=self.config.max_queued_urls)
                 self.stats["discovered"] += added
-                self.stats["queue_dropped"] += len(queue_items) - added
+                self.stats["not_enqueued"] += len(queue_items) - added
             return "done"
         return "Too many redirects"
 
