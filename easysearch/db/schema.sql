@@ -1,11 +1,12 @@
--- EasySearch SQLite schema, version 1.
+-- EasySearch SQLite schema, version 2.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS schema_version (
     version INTEGER NOT NULL
 );
 INSERT INTO schema_version(version)
-SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
+SELECT 2 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
+UPDATE schema_version SET version = 2;
 
 CREATE TABLE IF NOT EXISTS domains (
     domain_id INTEGER PRIMARY KEY,
