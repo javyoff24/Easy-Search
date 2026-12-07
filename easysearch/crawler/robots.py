@@ -56,7 +56,7 @@ class RobotsManager:
         try:
             row = connection.execute(
                 "SELECT robots_txt, robots_checked_at, crawl_delay, is_allowed "
-                "FROM domains WHERE domain = ?", (host,)
+                "FROM domains WHERE domain = ?", (origin,)
             ).fetchone()
             if row and row["robots_checked_at"] and row["robots_txt"] is not None:
                 try:
@@ -105,7 +105,7 @@ class RobotsManager:
                    ON CONFLICT(domain) DO UPDATE SET robots_txt=excluded.robots_txt,
                    robots_checked_at=CURRENT_TIMESTAMP, crawl_delay=excluded.crawl_delay,
                    is_allowed=excluded.is_allowed, updated_at=CURRENT_TIMESTAMP""",
-                (host, text, policy.crawl_delay, allowed),
+                (origin, text, policy.crawl_delay, allowed),
             )
             connection.commit()
         finally:
