@@ -1,0 +1,63 @@
+import sqlite3
+
+from easysearch.db.database import initialize_database
+from easysearch.ranking.pagerank import calculate_pagerank
+from easysearch.ranking.scorer import (
+    Candidate, diversify_by_domain, score_candidates, title_match_score,
+)
+
+
+def _candidate(page_id, url, title, rank, pagerank=0.0):
+    return Candidate(page_id, url, title, "", "", "en", None, rank, pagerank)
+
+
+def test_title_match_score():
+    assert title_match_score("python search", "Python search engine") == 1.0
+    assert title_match_score("python database", "Python search engine") == 0.5
+
+
+def test_score_combines_bm25_pagerank_and_title():
+    items = [
+        _candidate(1, "https://a.example/1", "python", -3.0, 0.01),
+        _candidate(2, "https://b.example/2", "other", -1.0, 0.10),
+    ]
+    scored = score_candidates("python", items)
+    assert scored[0].candidate.page_id == 1
+    assert 0 <= scored[0].score <= 1
+
+
+def test_domain_diversity_cap():
+    items = [
+        _candidate(1, "https://same.example/1", "a", -3),
+        _candidate(2, "https://same.example/2", "b", -2),
+        _candidate(3, "https://other.example/3", "c", -1),
+    ]
+    scored = score_candidates("a", items)
+    diverse = diversify_by_domain(scored, max_per_domain=1)
+    assert len(diverse) == 2
+    assert diverse[0].candidate.page_id == 1
+
+
+def test_pagerank_persists_link_graph_scores(tmp_path):
+    path = tmp_path / "rank.sqlite3"
+    initialize_database(path)
+    db = sqlite3.connect(path)
+    for page_id in (1, 2, 3):
+        db.execute(
+            """INSERT INTO pages(page_id,url,domain,content_hash,indexed_at)
+               VALUES(?,?,?,?,CURRENT_TIMESTAMP)""",
+            (page_id, f"https://example{page_id}.com/", f"example{page_id}.com", str(page_id)),
+        )
+    db.execute("INSERT INTO links(source_page_id,target_url,target_page_id) VALUES(1,'https://example2.com/',2)")
+    db.execute("INSERT INTO links(source_page_id,target_url,target_page_id) VALUES(3,'https://example2.com/',2)")
+    db.commit()
+    db.close()
+
+    stats = calculate_pagerank(path)
+    assert stats.nodes == 3
+    assert stats.edges == 2
+    db = sqlite3.connect(path)
+    scores = dict(db.execute("SELECT page_id,pagerank FROM pages"))
+    db.close()
+    assert scores[2] > scores[1]
+    assert scores[2] > scores[3]
