@@ -1,4 +1,4 @@
-"""Polite asynchronous HTML crawler with a durable SQLite frontier."""
+"""Polite asynchronous HTML crawler with bounded queue growth."""
 from __future__ import annotations
 
 import asyncio
@@ -40,7 +40,9 @@ class AsyncCrawler:
         self._domain_next: dict[str, float] = {}
         self._stop = asyncio.Event()
         self._client: httpx.AsyncClient | None = None
-        self.stats = {"fetched": 0, "failed": 0, "skipped": 0, "discovered": 0}
+        self.stats = {"fetched": 0, "failed": 0, "skipped": 0, "discovered": 0,
+                      "queue_dropped": 0}
+        self.elapsed_seconds = 0.0
 
     async def seed(self, urls: tuple[str, ...] | list[str]) -> int:
         initialize_database(self.database_path)
@@ -54,11 +56,12 @@ class AsyncCrawler:
             if not is_allowed_domain(host, self.config.allowed_domains):
                 logger.warning("Seed outside allowed domains: %s", url)
                 continue
-            added += self.frontier.enqueue(url, 0)
+            added += self.frontier.enqueue(url, 0, max_queued=self.config.max_queued_urls)
         return added
 
-    async def crawl(self) -> dict[str, int]:
+    async def crawl(self) -> dict[str, int | float]:
         initialize_database(self.database_path)
+        started = time.monotonic()
         recovered = self.frontier.recover_interrupted()
         if recovered:
             logger.info("Recovered %d interrupted queue item(s)", recovered)
@@ -82,6 +85,10 @@ class AsyncCrawler:
                 raise
             finally:
                 self._client = None
+        self.elapsed_seconds = max(0.000001, time.monotonic() - started)
+        self.stats["queue_remaining"] = self.frontier.queued_count()
+        self.stats["elapsed_seconds"] = round(self.elapsed_seconds, 3)
+        self.stats["pages_per_second"] = round(self.stats["fetched"] / self.elapsed_seconds, 2)
         return dict(self.stats)
 
     async def stop(self) -> None:
@@ -155,7 +162,9 @@ class AsyncCrawler:
             if discovered:
                 self._store_links(page_id, discovered)
                 queue_items = [(target, depth + 1, current) for target, _anchor in discovered]
-                self.stats["discovered"] += self.frontier.enqueue_many(queue_items)
+                added = self.frontier.enqueue_many(queue_items, max_queued=self.config.max_queued_urls)
+                self.stats["discovered"] += added
+                self.stats["queue_dropped"] += len(queue_items) - added
             return "done"
         return "Too many redirects"
 
@@ -248,4 +257,6 @@ class AsyncCrawler:
                 continue
             anchor = " ".join(node.text(strip=True).split())[:500]
             results.append((target, anchor))
+            if len(results) >= self.config.max_links_per_page:
+                break
         return results
