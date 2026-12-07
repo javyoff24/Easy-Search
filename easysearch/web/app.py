@@ -105,17 +105,37 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         initialize_database(database_path)
         connection = get_connection(database_path)
         try:
-            pages = connection.execute(
-                "SELECT COUNT(*) FROM pages WHERE indexed_at IS NOT NULL AND duplicate_of_page_id IS NULL"
-            ).fetchone()[0]
+            pages = connection.execute("SELECT COUNT(*) FROM pages_fts").fetchone()[0]
             crawled = connection.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
+            pending = connection.execute(
+                "SELECT COUNT(*) FROM pages WHERE raw_html <> '' AND indexed_at IS NULL"
+            ).fetchone()[0]
+            failed_indexing = connection.execute(
+                "SELECT COUNT(*) FROM pages WHERE index_error IS NOT NULL AND indexed_at IS NULL"
+            ).fetchone()[0]
+            missing_html = connection.execute(
+                "SELECT COUNT(*) FROM pages WHERE raw_html = ''"
+            ).fetchone()[0]
+            empty = connection.execute(
+                "SELECT COUNT(*) FROM pages WHERE indexed_at IS NOT NULL "
+                "AND clean_text = '' AND duplicate_of_page_id IS NULL"
+            ).fetchone()[0]
             queue = {
                 row["status"]: row["total"]
                 for row in connection.execute(
                     "SELECT status, COUNT(*) AS total FROM crawl_queue GROUP BY status"
                 ).fetchall()
             }
-            return {"status": "ok", "indexed_pages": pages, "crawled_pages": crawled, "queue": queue}
+            return {
+                "status": "ok",
+                "indexed_pages": pages,
+                "crawled_pages": crawled,
+                "pending_index_pages": pending,
+                "index_failed_pages": failed_indexing,
+                "empty_pages": empty,
+                "pages_without_html": missing_html,
+                "queue": queue,
+            }
         finally:
             connection.close()
 
