@@ -7,10 +7,12 @@ from easysearch.query.normalize import (
     query_variants,
     tokenize,
 )
+from easysearch.query.search import SearchEngine, SearchResponse, SearchResult, search
 from easysearch.query.text import normalize_tokens, remove_stopwords, stem_token
 
 __all__ = [
+    "SearchEngine", "SearchResponse", "SearchResult",
     "cyrillic_to_latin", "latin_to_cyrillic", "normalize_text",
     "normalize_tokens", "query_variants", "remove_stopwords",
-    "stem_token", "tokenize",
+    "search", "stem_token", "tokenize",
 ]
