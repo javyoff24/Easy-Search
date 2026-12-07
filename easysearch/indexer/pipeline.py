@@ -23,18 +23,19 @@ class PageIndexer:
     def __init__(self, database_path=None):
         self.database_path = database_path
 
-    def index_pending(self, batch_size: int = 100) -> IndexStats:
-        """Parse one bounded batch and commit successful row updates together."""
+    def index_pending(self, batch_size: int = 100, retry_failed: bool = True) -> IndexStats:
+        """Index a bounded batch; failed rows remain visible and retryable."""
         if batch_size < 1:
             raise ValueError("batch_size must be at least 1")
         initialize_database(self.database_path)
         connection = get_connection(self.database_path)
         processed = indexed = duplicates = empty = failed = 0
         try:
+            retry_clause = "" if retry_failed else "AND index_error IS NULL"
             rows = connection.execute(
-                """SELECT page_id, url, raw_html FROM pages
-                   WHERE raw_html <> '' AND indexed_at IS NULL
-                   ORDER BY page_id LIMIT ?""", (batch_size,)
+                f"""SELECT page_id, url, raw_html FROM pages
+                    WHERE raw_html <> '' AND indexed_at IS NULL {retry_clause}
+                    ORDER BY page_id LIMIT ?""", (batch_size,)
             ).fetchall()
             for row in rows:
                 processed += 1
@@ -46,7 +47,8 @@ class PageIndexer:
                         connection.execute("DELETE FROM pages_fts WHERE rowid=?", (page_id,))
                         connection.execute(
                             """UPDATE pages SET duplicate_of_page_id=NULL,
-                               indexed_at=CURRENT_TIMESTAMP WHERE page_id=?""", (page_id,)
+                               index_error=NULL, indexed_at=CURRENT_TIMESTAMP,
+                               updated_at=CURRENT_TIMESTAMP WHERE page_id=?""", (page_id,)
                         )
                         connection.execute("RELEASE index_one_page")
                         empty += 1
@@ -63,8 +65,9 @@ class PageIndexer:
                     connection.execute(
                         """UPDATE pages SET canonical_url=?, title=?, description=?, headings=?,
                            body=?, clean_text=?, language=?, published_at=?, content_hash=?,
-                           duplicate_of_page_id=?, indexed_at=CURRENT_TIMESTAMP,
-                           updated_at=CURRENT_TIMESTAMP WHERE page_id=?""",
+                           duplicate_of_page_id=?, index_error=NULL,
+                           indexed_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
+                           WHERE page_id=?""",
                         (doc.canonical_url, doc.title, doc.description, doc.headings,
                          doc.body, doc.clean_text, doc.language, doc.published_at,
                          doc.content_hash, duplicate_id, page_id),
@@ -86,11 +89,15 @@ class PageIndexer:
                 except Exception as exc:
                     connection.execute("ROLLBACK TO index_one_page")
                     connection.execute("RELEASE index_one_page")
-                    logger.exception("Could not index page %s: %s", row["url"], exc)
+                    message = f"{type(exc).__name__}: {exc}"[:1000]
+                    logger.exception("Could not index page %s: %s", row["url"], message)
+                    # A failed row must not be marked indexed or counted as searchable.
                     connection.execute("DELETE FROM pages_fts WHERE rowid=?", (page_id,))
                     connection.execute(
                         """UPDATE pages SET duplicate_of_page_id=NULL,
-                           indexed_at=CURRENT_TIMESTAMP WHERE page_id=?""", (page_id,)
+                           index_error=?, index_attempts=index_attempts+1,
+                           updated_at=CURRENT_TIMESTAMP WHERE page_id=?""",
+                        (message, page_id),
                     )
                     failed += 1
             connection.commit()
@@ -110,7 +117,8 @@ class PageIndexer:
             connection.execute("DELETE FROM pages_fts")
             connection.execute("""UPDATE pages SET title='', description='', headings='', body='',
                 clean_text='', language='unknown', published_at=NULL,
-                duplicate_of_page_id=NULL, indexed_at=NULL""")
+                duplicate_of_page_id=NULL, indexed_at=NULL, index_error=NULL,
+                index_attempts=0""")
             connection.commit()
         finally:
             connection.close()
