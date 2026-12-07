@@ -152,13 +152,41 @@ The normalization layer is independent of the crawler and indexer. Search
 integration will consume these helpers in Stage 5; this stage does not yet
 execute database searches.
 
+
+## Stage 5: BM25 search and snippets
+
+Search indexed pages with SQLite FTS5:
+
+```python
+from easysearch.query import SearchEngine
+
+engine = SearchEngine()
+response = engine.search("O'zbekiston yangiliklari", limit=10)
+
+print(f"{response.total} results")
+for item in response.results:
+    print(item.title, item.url, item.snippet, item.score)
+```
+
+The search layer builds safely quoted FTS expressions from user text, searches
+Latin/Cyrillic query variants, and ranks results with SQLite's BM25 function.
+Title and headings receive higher weights than body text and URL. It returns
+highlighted body snippets, total result count, language filtering, and bounded
+pagination. Lower BM25 rank values are better matches.
+
+This is retrieval over pages indexed in Stage 3; it does not crawl the web on
+demand. The query stemming helpers from Stage 4 are not applied to indexed text
+because the index currently stores original forms. Applying stems only to
+queries could reduce recall; a later indexing upgrade can add matching
+normalized fields on both sides.
+
 ## Delivery stages
 
 1. Project structure, requirements, configuration, and SQLite schema.
 2. Async crawler, persistent frontier, robots.txt, and per-domain rate limits.
 3. HTML parser, FTS5 indexing, and content deduplication. (implemented)
 4. Uzbek normalization, transliteration, stemming, stopwords, and tests. (implemented)
-5. Query parsing, BM25 search, and snippets.
+5. Query parsing, BM25 search, and snippets. (implemented)
 6. PageRank and final ranking.
 7. FastAPI search interface.
 8. Typo correction, autocomplete, and performance tuning.
