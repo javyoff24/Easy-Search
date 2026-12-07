@@ -56,8 +56,7 @@ class CrawlerConfig:
             max_queued_urls=max(1, int(os.getenv("EASYSEARCH_MAX_QUEUED_URLS", "100000"))),
             user_agent=os.getenv(
                 "EASYSEARCH_USER_AGENT",
-                "EasySearchBot/0.1 (+https://example.org/easysearch-bot; "
-                "contact: replace-this-with-your-contact)",
+                "EasySearchBot/0.1 (+https://github.com/javyoff24/Easy-Search/issues)",
             ),
             seed_urls=_csv_env("EASYSEARCH_SEEDS"),
             allowed_domains=_csv_env("EASYSEARCH_ALLOWED_DOMAINS"),
