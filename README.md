@@ -323,3 +323,32 @@ store. For a multi-machine crawler, split work by host/domain and move the
 frontier, page store, and graph to services designed for concurrent distributed
 access before increasing worker counts. Do not simply raise concurrency: keep
 robots rules and host delays authoritative.
+
+## Stage 10: improved classical ranking quality
+
+The ranking layer now uses a robust BM25 calibration rather than min/max
+normalization. It converts BM25 distance from the best candidate into a smooth
+exponential relevance score using the median positive distance as its scale.
+This prevents a single unusually strong or weak match from flattening the rest
+of the result set. PageRank is log-compressed before blending, so high-degree
+hubs have less ability to overwhelm text relevance.
+
+A small exact-phrase signal is also included when the normalized query phrase
+appears in a result title or description. It is deterministic string matching,
+not semantic search or machine learning. The existing title-term coverage and
+domain diversity remain active.
+
+Ranking weights can be adjusted in `RankingConfig`:
+
+| Weight | Default | Signal |
+|---|---:|---|
+| `bm25_weight` | 1.00 | FTS5 text relevance |
+| `pagerank_weight` | 0.15 | Internal link authority |
+| `title_match_weight` | 0.25 | Query-term coverage in title |
+| `exact_phrase_weight` | 0.10 | Exact normalized phrase in title/description |
+
+Treat these as starting values, not universal constants. Evaluate on a hand-
+checked query set containing Uzbek Latin/Cyrillic, Russian, and English queries.
+Record expected relevant URLs and compare precision@10 and reciprocal rank
+before changing weights. Recompute PageRank after a meaningful crawl/index
+update. No AI, LLM, embedding, or ML ranking is used.
