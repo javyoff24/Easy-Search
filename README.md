@@ -125,12 +125,39 @@ python -m easysearch.indexer.cli --rebuild
 
 Use `--batch-size 250` to adjust the number of pages processed per batch. The parser does not execute JavaScript; pages requiring client-side rendering are outside this stage.
 
+
+## Stage 4: multilingual query normalization
+
+The query package provides deterministic, offline normalization helpers:
+
+- Standardizes Unicode and common Uzbek apostrophe variants.
+- Converts Uzbek Latin and Cyrillic forms in both directions, including
+  `o'`, `g'`, `sh`, `ch`, `ng`, and common `ya/yu` combinations.
+- Produces distinct Latin/Cyrillic query variants.
+- Tokenizes Unicode words and optionally removes Uzbek, Russian, or English
+  stopwords.
+- Applies small, conservative suffix rules for Uzbek, Russian, and English.
+  These are lightweight heuristics, not full linguistic stemmers.
+
+Example:
+
+```python
+from easysearch.query import normalize_tokens, query_variants
+
+print(query_variants("O'zbekiston yangiliklari"))
+print(normalize_tokens("Bu kitoblar va yangiliklar", "uz-Latn"))
+```
+
+The normalization layer is independent of the crawler and indexer. Search
+integration will consume these helpers in Stage 5; this stage does not yet
+execute database searches.
+
 ## Delivery stages
 
 1. Project structure, requirements, configuration, and SQLite schema.
 2. Async crawler, persistent frontier, robots.txt, and per-domain rate limits.
 3. HTML parser, FTS5 indexing, and content deduplication. (implemented)
-4. Uzbek normalization, transliteration, stemming, stopwords, and tests.
+4. Uzbek normalization, transliteration, stemming, stopwords, and tests. (implemented)
 5. Query parsing, BM25 search, and snippets.
 6. PageRank and final ranking.
 7. FastAPI search interface.
