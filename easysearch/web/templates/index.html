@@ -24,10 +24,14 @@
       {% endif %}
       <form class="search-form" action="/search" method="get" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
-        <input type="search" name="q" value="{{ query }}" placeholder="Nimani qidirmoqchisiz?" aria-label="Qidiruv so‘rovi" maxlength="300" autofocus>
+        <input type="search" name="q" value="{{ query }}" placeholder="Nimani qidirmoqchisiz?" aria-label="Qidiruv so‘rovi" maxlength="300" list="query-suggestions" autocomplete="off" autofocus>
+        <datalist id="query-suggestions"></datalist>
         {% if language %}<input type="hidden" name="language" value="{{ language }}">{% endif %}
         <button type="submit">Qidirish</button>
       </form>
+      {% if response.suggestion %}
+        <p class="did-you-mean">Balki <a href="/search?q={{ response.suggestion | urlencode }}">“{{ response.suggestion }}”</a> demoqchidirsiz?</p>
+      {% endif %}
       {% if query %}
         <div class="meta-row">
           <span>{{ response.total }} ta natija</span>
@@ -70,5 +74,31 @@
     {% endif %}
   </main>
   <footer><span>© EasySearch</span><span>Ochiq manbali · Bepul · Klassik IR</span></footer>
+
+  <script>
+    (() => {
+      const input = document.querySelector('input[name="q"]');
+      const list = document.getElementById('query-suggestions');
+      if (!input || !list) return;
+      let timer;
+      input.addEventListener('input', () => {
+        clearTimeout(timer);
+        const value = input.value.trim();
+        if (value.length < 2) { list.replaceChildren(); return; }
+        timer = setTimeout(async () => {
+          try {
+            const response = await fetch('/api/suggest?q=' + encodeURIComponent(value));
+            if (!response.ok) return;
+            const data = await response.json();
+            list.replaceChildren(...data.suggestions.map(term => {
+              const option = document.createElement('option');
+              option.value = value.replace(/\S*$/, term);
+              return option;
+            }));
+          } catch (_) { /* Suggestions are optional. */ }
+        }, 180);
+      });
+    })();
+  </script>
 </body>
 </html>
