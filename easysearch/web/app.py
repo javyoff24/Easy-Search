@@ -108,7 +108,14 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             pages = connection.execute("SELECT COUNT(*) FROM pages_fts").fetchone()[0]
             crawled = connection.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
             pending = connection.execute(
-                "SELECT COUNT(*) FROM pages WHERE raw_html <> '' AND indexed_at IS NULL"
+                """SELECT COUNT(*) FROM pages
+                   WHERE raw_html <> '' AND (
+                     indexed_at IS NULL OR (
+                       duplicate_of_page_id IS NULL AND NOT EXISTS (
+                         SELECT 1 FROM pages_fts WHERE pages_fts.rowid = pages.page_id
+                       )
+                     )
+                   )"""
             ).fetchone()[0]
             failed_indexing = connection.execute(
                 "SELECT COUNT(*) FROM pages WHERE index_error IS NOT NULL AND indexed_at IS NULL"
