@@ -1,0 +1,223 @@
+"""Polite asynchronous HTML crawler with a durable SQLite frontier."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import ipaddress
+import logging
+import socket
+import time
+from urllib.parse import urlsplit
+
+import httpx
+from selectolax.parser import HTMLParser
+
+from easysearch.config import CrawlerConfig, config as app_config
+from easysearch.crawler.frontier import Frontier
+from easysearch.crawler.robots import RobotsManager
+from easysearch.crawler.url import host_resolves_publicly, is_allowed_domain, normalize_url, registrable_domain
+from easysearch.db.database import get_connection, initialize_database
+
+logger = logging.getLogger(__name__)
+_REDIRECTS = {301, 302, 303, 307, 308}
+_RETRYABLE = {408, 425, 429, 500, 502, 503, 504}
+
+
+class AsyncCrawler:
+    def __init__(self, crawler_config: CrawlerConfig | None = None, database_path=None):
+        self.config = crawler_config or app_config.crawler
+        self.database_path = database_path
+        self.frontier = Frontier(database_path)
+        self.robots = RobotsManager(self.config, database_path)
+        self._domain_locks: dict[str, asyncio.Lock] = {}
+        self._domain_next: dict[str, float] = {}
+        self._stop = asyncio.Event()
+        self._client: httpx.AsyncClient | None = None
+        self.stats = {"fetched": 0, "failed": 0, "skipped": 0, "discovered": 0}
+
+    async def seed(self, urls: tuple[str, ...] | list[str]) -> int:
+        added = 0
+        for raw in urls:
+            url = normalize_url(raw)
+            if not url:
+                logger.warning("Ignoring invalid or unsafe seed URL: %s", raw)
+                continue
+            host = urlsplit(url).hostname or ""
+            if not is_allowed_domain(host, self.config.allowed_domains):
+                logger.warning("Seed outside allowed domains: %s", url)
+                continue
+            added += self.frontier.enqueue(url, 0)
+        return added
+
+    async def crawl(self) -> dict[str, int]:
+        initialize_database(self.database_path)
+        recovered = self.frontier.recover_interrupted()
+        if recovered:
+            logger.info("Recovered %d interrupted queue item(s)", recovered)
+        timeout = httpx.Timeout(self.config.request_timeout_seconds,
+                                connect=self.config.connect_timeout_seconds)
+        limits = httpx.Limits(max_connections=self.config.workers * 2,
+                              max_keepalive_connections=self.config.workers)
+        headers = dict(self.config.request_headers)
+        headers["User-Agent"] = self.config.user_agent
+        async with httpx.AsyncClient(timeout=timeout, limits=limits, headers=headers,
+                                     follow_redirects=False) as client:
+            self._client = client
+            workers = [asyncio.create_task(self._worker(i)) for i in range(self.config.workers)]
+            try:
+                await asyncio.gather(*workers)
+            except asyncio.CancelledError:
+                self._stop.set()
+                for task in workers:
+                    task.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
+                raise
+            finally:
+                self._client = None
+        return dict(self.stats)
+
+    async def stop(self) -> None:
+        self._stop.set()
+
+    async def _worker(self, worker_id: int) -> None:
+        while not self._stop.is_set():
+            item = self.frontier.claim(self.config.max_depth, self.config.max_pages)
+            if item is None:
+                if self.frontier.queued_count() == 0:
+                    return
+                await asyncio.sleep(0.25)
+                continue
+            try:
+                outcome = await self._process(item["url"], item["depth"])
+                if outcome == "done":
+                    self.frontier.finish(item["queue_id"], "done")
+                    self.stats["fetched"] += 1
+                elif outcome == "skipped":
+                    self.frontier.finish(item["queue_id"], "skipped")
+                    self.stats["skipped"] += 1
+                else:
+                    self.frontier.finish(item["queue_id"], "failed", outcome)
+                    self.stats["failed"] += 1
+            except asyncio.CancelledError:
+                self.frontier.finish(item["queue_id"], "queued", "Worker cancelled")
+                raise
+            except Exception as exc:
+                logger.exception("Worker %s failed on %s", worker_id, item["url"])
+                self.frontier.finish(item["queue_id"], "failed", str(exc))
+                self.stats["failed"] += 1
+
+    async def _process(self, initial_url: str, depth: int) -> str:
+        current = initial_url
+        redirects_seen = {current}
+        for redirect_count in range(6):
+            parts = urlsplit(current)
+            host = parts.hostname or ""
+            if not is_allowed_domain(host, self.config.allowed_domains):
+                return "skipped"
+            # Avoid SSRF: only crawl publicly routable hosts.
+            if not await asyncio.to_thread(host_resolves_publicly, host):
+                return "Unsafe or unresolvable host"
+            policy = await self.robots.policy(self._client, current)
+            if not policy.allows(current, self.config.user_agent):
+                return "skipped"
+            response = await self._polite_get(current, registrable_domain(host), policy.crawl_delay)
+            if isinstance(response, str):
+                return response
+            if response.status_code in _REDIRECTS:
+                location = response.headers.get("location")
+                target = normalize_url(location or "", current)
+                if not target or target in redirects_seen:
+                    return "Redirect loop or invalid redirect"
+                redirects_seen.add(target)
+                current = target
+                continue
+            if response.status_code in _RETRYABLE:
+                return await self._retry_or_error(current, response.status_code, depth)
+            if response.status_code >= 400:
+                return f"HTTP {response.status_code}"
+            content_type = response.headers.get("content-type", "").lower()
+            if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+                return "skipped"
+            body = response.content
+            if len(body) > self.config.max_page_bytes:
+                return "Response exceeded max_page_bytes"
+            if not body:
+                return "skipped"
+            try:
+                html = body.decode(response.encoding or "utf-8", errors="replace")
+            except LookupError:
+                html = body.decode("utf-8", errors="replace")
+            self._store_page(current, depth, response.status_code, html)
+            discovered = self._extract_links(current, html, depth)
+            if discovered:
+                self.stats["discovered"] += self.frontier.enqueue_many(discovered)
+            return "done"
+        return "Too many redirects"
+
+    async def _polite_get(self, url: str, domain: str, robots_delay: float | None):
+        delay = max(self.config.per_domain_delay_seconds, robots_delay or 0.0)
+        lock = self._domain_locks.setdefault(domain, asyncio.Lock())
+        async with lock:
+            wait = self._domain_next.get(domain, 0.0) - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            self._domain_next[domain] = time.monotonic() + delay
+            for attempt in range(self.config.max_retries + 1):
+                try:
+                    response = await self._client.get(url)
+                    if response.status_code not in _RETRYABLE:
+                        return response
+                    if attempt >= self.config.max_retries:
+                        return response
+                    retry_after = response.headers.get("retry-after")
+                    try:
+                        pause = min(60.0, max(0.0, float(retry_after))) if retry_after else 0.0
+                    except ValueError:
+                        pause = 0.0
+                    await asyncio.sleep(max(pause, self.config.retry_backoff_seconds * (2 ** attempt)))
+                    self._domain_next[domain] = time.monotonic() + delay
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                    if attempt >= self.config.max_retries:
+                        return f"Network error: {exc}"
+                    await asyncio.sleep(self.config.retry_backoff_seconds * (2 ** attempt))
+                    self._domain_next[domain] = time.monotonic() + delay
+            return "Request failed after retries"
+
+    async def _retry_or_error(self, url: str, status: int, depth: int) -> str:
+        return f"HTTP {status} after retries"
+
+    def _store_page(self, url: str, depth: int, status_code: int, html: str) -> None:
+        digest = hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest()
+        host = urlsplit(url).hostname or ""
+        connection = get_connection(self.database_path)
+        try:
+            connection.execute(
+                """INSERT INTO pages(url, canonical_url, domain, content_hash, status_code, depth, raw_html, crawled_at, updated_at)
+                   VALUES(?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                   ON CONFLICT(url) DO UPDATE SET canonical_url=excluded.canonical_url,
+                   content_hash=excluded.content_hash, status_code=excluded.status_code,
+                   depth=excluded.depth, raw_html=excluded.raw_html,
+                   crawled_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP""",
+                (url, url, host, digest, status_code, depth, html),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+    def _extract_links(self, source_url: str, html: str, depth: int) -> list[tuple[str, int, str | None]]:
+        if depth >= self.config.max_depth:
+            return []
+        tree = HTMLParser(html)
+        results = []
+        seen = set()
+        for node in tree.css("a[href]"):
+            target = normalize_url(node.attributes.get("href", ""), source_url)
+            if not target or target in seen:
+                continue
+            seen.add(target)
+            host = urlsplit(target).hostname or ""
+            if not is_allowed_domain(host, self.config.allowed_domains):
+                continue
+            anchor = " ".join(node.text(strip=True).split())[:500]
+            results.append((target, depth + 1, source_url + "#" + anchor if anchor else source_url))
+        return results
