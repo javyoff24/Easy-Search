@@ -1,12 +1,12 @@
--- EasySearch SQLite schema, version 2.
+-- EasySearch SQLite schema, version 3.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS schema_version (
     version INTEGER NOT NULL
 );
 INSERT INTO schema_version(version)
-SELECT 2 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
-UPDATE schema_version SET version = 2;
+SELECT 3 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
+UPDATE schema_version SET version = 3;
 
 CREATE TABLE IF NOT EXISTS domains (
     domain_id INTEGER PRIMARY KEY,
@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS pages (
     published_at TEXT,
     content_hash TEXT NOT NULL,
     raw_html TEXT NOT NULL DEFAULT '',
+    duplicate_of_page_id INTEGER REFERENCES pages(page_id) ON DELETE SET NULL,
+    indexed_at TEXT,
     status_code INTEGER,
     depth INTEGER NOT NULL DEFAULT 0,
     pagerank REAL NOT NULL DEFAULT 0.0,
