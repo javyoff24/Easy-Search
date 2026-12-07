@@ -29,10 +29,7 @@ class CrawlerConfig:
     max_pages: int = 10_000
     max_links_per_page: int = 500
     max_queued_urls: int = 100_000
-    user_agent: str = (
-        "EasySearchBot/0.1 (+https://example.org/easysearch-bot; "
-        "contact: replace-this-with-your-contact)"
-    )
+    user_agent: str = "EasySearchBot/0.1 (+https://github.com/javyoff24/Easy-Search/issues)"
     seed_urls: tuple[str, ...] = field(default_factory=tuple)
     allowed_domains: tuple[str, ...] = field(default_factory=tuple)
     request_headers: tuple[tuple[str, str], ...] = (
