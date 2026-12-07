@@ -32,7 +32,7 @@ def connect(database_path: Path | str | None = None) -> sqlite3.Connection:
 
 
 def initialize_database(database_path: Path | str | None = None) -> None:
-    """Create the Stage 1 schema; fail clearly if this SQLite lacks FTS5."""
+    """Create or migrate the EasySearch schema; fail clearly if this SQLite lacks FTS5."""
     connection = connect(database_path)
     try:
         schema = SCHEMA_PATH.read_text(encoding="utf-8")
@@ -49,7 +49,11 @@ def initialize_database(database_path: Path | str | None = None) -> None:
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(pages)")}
         if "raw_html" not in columns:
             connection.execute("ALTER TABLE pages ADD COLUMN raw_html TEXT NOT NULL DEFAULT ''")
-        connection.execute("UPDATE schema_version SET version = 2")
+        if "duplicate_of_page_id" not in columns:
+            connection.execute("ALTER TABLE pages ADD COLUMN duplicate_of_page_id INTEGER REFERENCES pages(page_id) ON DELETE SET NULL")
+        if "indexed_at" not in columns:
+            connection.execute("ALTER TABLE pages ADD COLUMN indexed_at TEXT")
+        connection.execute("UPDATE schema_version SET version = 3")
         connection.commit()
         logger.info("EasySearch database initialized at %s", database_path or config.database_path)
     finally:
