@@ -1,0 +1,102 @@
+"""Parse stored pages and maintain the SQLite FTS5 search index."""
+from __future__ import annotations
+import logging
+import sqlite3
+from dataclasses import dataclass
+from easysearch.db.database import get_connection, initialize_database
+from easysearch.parser.html import parse_html
+
+logger = logging.getLogger(__name__)
+
+@dataclass(frozen=True, slots=True)
+class IndexStats:
+    processed: int = 0
+    indexed: int = 0
+    duplicates: int = 0
+    empty: int = 0
+    failed: int = 0
+
+class PageIndexer:
+    def __init__(self, database_path=None):
+        self.database_path = database_path
+
+    def index_pending(self, batch_size: int = 100) -> IndexStats:
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
+        initialize_database(self.database_path)
+        connection = get_connection(self.database_path)
+        processed = indexed = duplicates = empty = failed = 0
+        try:
+            rows = connection.execute(
+                """SELECT page_id, url, raw_html FROM pages
+                   WHERE raw_html <> '' AND indexed_at IS NULL
+                   ORDER BY page_id LIMIT ?""", (batch_size,)
+            ).fetchall()
+            for row in rows:
+                processed += 1
+                try:
+                    doc = parse_html(row["raw_html"], row["url"])
+                    if not doc.clean_text:
+                        connection.execute("UPDATE pages SET indexed_at=CURRENT_TIMESTAMP WHERE page_id=?", (row["page_id"],))
+                        empty += 1
+                        continue
+                    duplicate = connection.execute(
+                        """SELECT page_id FROM pages WHERE content_hash=? AND page_id<>?
+                           AND duplicate_of_page_id IS NULL AND indexed_at IS NOT NULL
+                           ORDER BY page_id LIMIT 1""",
+                        (doc.content_hash, row["page_id"]),
+                    ).fetchone()
+                    connection.execute("DELETE FROM pages_fts WHERE rowid=?", (row["page_id"],))
+                    duplicate_id = int(duplicate["page_id"]) if duplicate else None
+                    connection.execute(
+                        """UPDATE pages SET canonical_url=?, title=?, description=?, headings=?,
+                           body=?, clean_text=?, language=?, published_at=?, content_hash=?,
+                           duplicate_of_page_id=?, indexed_at=CURRENT_TIMESTAMP,
+                           updated_at=CURRENT_TIMESTAMP WHERE page_id=?""",
+                        (doc.canonical_url, doc.title, doc.description, doc.headings,
+                         doc.body, doc.clean_text, doc.language, doc.published_at,
+                         doc.content_hash, duplicate_id, row["page_id"]),
+                    )
+                    if duplicate_id is None:
+                        connection.execute(
+                            "INSERT INTO pages_fts(rowid,title,headings,body,url) VALUES(?,?,?,?,?)",
+                            (row["page_id"], doc.title, doc.headings, doc.body, doc.url),
+                        )
+                        indexed += 1
+                    else:
+                        duplicates += 1
+                    connection.execute(
+                        """UPDATE links SET target_page_id=(
+                           SELECT page_id FROM pages WHERE pages.url=links.target_url
+                           ) WHERE target_url=?""", (doc.url,)
+                    )
+                    connection.commit()
+                except (sqlite3.Error, ValueError, TypeError) as exc:
+                    connection.rollback()
+                    logger.exception("Could not index page %s: %s", row["url"], exc)
+                    connection.execute("UPDATE pages SET indexed_at=CURRENT_TIMESTAMP WHERE page_id=?", (row["page_id"],))
+                    connection.commit()
+                    failed += 1
+        finally:
+            connection.close()
+        return IndexStats(processed, indexed, duplicates, empty, failed)
+
+    def reindex_all(self, batch_size: int = 100) -> IndexStats:
+        initialize_database(self.database_path)
+        connection = get_connection(self.database_path)
+        try:
+            connection.execute("DELETE FROM pages_fts")
+            connection.execute("""UPDATE pages SET title='', description='', headings='', body='',
+                clean_text='', language='unknown', published_at=NULL,
+                duplicate_of_page_id=NULL, indexed_at=NULL""")
+            connection.commit()
+        finally:
+            connection.close()
+        totals = IndexStats()
+        while True:
+            batch = self.index_pending(batch_size)
+            totals = IndexStats(totals.processed + batch.processed,
+                totals.indexed + batch.indexed, totals.duplicates + batch.duplicates,
+                totals.empty + batch.empty, totals.failed + batch.failed)
+            if batch.processed < batch_size:
+                return totals
