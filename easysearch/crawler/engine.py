@@ -43,6 +43,7 @@ class AsyncCrawler:
         self.stats = {"fetched": 0, "failed": 0, "skipped": 0, "discovered": 0}
 
     async def seed(self, urls: tuple[str, ...] | list[str]) -> int:
+        initialize_database(self.database_path)
         added = 0
         for raw in urls:
             url = normalize_url(raw)
@@ -68,7 +69,7 @@ class AsyncCrawler:
         headers = dict(self.config.request_headers)
         headers["User-Agent"] = self.config.user_agent
         async with httpx.AsyncClient(timeout=timeout, limits=limits, headers=headers,
-                                     follow_redirects=False) as client:
+                                     follow_redirects=False, trust_env=False) as client:
             self._client = client
             workers = [asyncio.create_task(self._worker(i)) for i in range(self.config.workers)]
             try:
