@@ -1,15 +1,14 @@
-"""SQLite FTS5 retrieval with BM25 ranking and safe query construction."""
+"""SQLite FTS5 retrieval with BM25 and classical blended ranking."""
 from __future__ import annotations
-
 import re
 import sqlite3
 from dataclasses import dataclass
-
+from easysearch.config import config
 from easysearch.db.database import get_connection, initialize_database
 from easysearch.query.normalize import query_variants, tokenize
-
+from easysearch.ranking.scorer import Candidate, diversify_by_domain, score_candidates
 _FTS_SPECIAL = re.compile(r'["*:^{}()]')
-
+_CANDIDATE_POOL_MAX = 5000
 
 @dataclass(frozen=True, slots=True)
 class SearchResult:
@@ -22,7 +21,6 @@ class SearchResult:
     published_at: str | None
     score: float
 
-
 @dataclass(frozen=True, slots=True)
 class SearchResponse:
     query: str
@@ -31,19 +29,14 @@ class SearchResponse:
     limit: int
     offset: int
 
-
 def _quote_token(token: str) -> str:
-    """Quote an FTS5 token so user input cannot inject FTS operators."""
     safe = _FTS_SPECIAL.sub(" ", token).strip()
     return '"' + safe.replace('"', '""') + '"' if safe else ""
 
-
 def build_match_query(query: str) -> str:
-    """Build OR-ed, AND-within-variant FTS expressions from user text."""
     branches: list[str] = []
     for variant in query_variants(query):
-        tokens = tokenize(variant)
-        quoted = [_quote_token(token) for token in tokens]
+        quoted = [_quote_token(token) for token in tokenize(variant)]
         quoted = [token for token in quoted if token]
         if quoted:
             branch = " AND ".join(quoted)
@@ -51,26 +44,22 @@ def build_match_query(query: str) -> str:
                 branches.append(branch)
     return " OR ".join(f"({branch})" for branch in branches)
 
-
 class SearchEngine:
-    """Search indexed pages using SQLite FTS5's built-in BM25 ranker."""
-
-    def __init__(self, database_path=None, max_limit: int = 50):
+    """Search indexed pages with BM25, PageRank, title relevance and diversity."""
+    def __init__(self, database_path=None, max_limit: int = 50, candidate_pool_max: int = _CANDIDATE_POOL_MAX):
         self.database_path = database_path
         self.max_limit = max(1, int(max_limit))
+        self.candidate_pool_max = max(100, int(candidate_pool_max))
 
-    def search(self, query: str, limit: int = 10, offset: int = 0,
-               language: str | None = None) -> SearchResponse:
+    def search(self, query: str, limit: int = 10, offset: int = 0, language: str | None = None) -> SearchResponse:
         cleaned = (query or "").strip()
         safe_limit = min(self.max_limit, max(1, int(limit)))
         safe_offset = max(0, int(offset))
         if not cleaned:
             return SearchResponse(cleaned, 0, (), safe_limit, safe_offset)
-
         match_query = build_match_query(cleaned)
         if not match_query:
             return SearchResponse(cleaned, 0, (), safe_limit, safe_offset)
-
         initialize_database(self.database_path)
         connection = get_connection(self.database_path)
         try:
@@ -80,52 +69,51 @@ class SearchEngine:
                 filters.append("pages.language = ?")
                 params.append(language)
             where = " AND ".join(filters)
-            total = connection.execute(
+            total = int(connection.execute(
                 f"""SELECT COUNT(*) FROM pages_fts
                     JOIN pages ON pages.page_id = pages_fts.rowid
-                    WHERE pages_fts MATCH ? AND {where}""",
-                params,
-            ).fetchone()[0]
-
+                    WHERE pages_fts MATCH ? AND {where}""", params
+            ).fetchone()[0])
             rows = connection.execute(
                 f"""SELECT pages.page_id, pages.url, pages.title,
                            pages.description, pages.language, pages.published_at,
+                           pages.pagerank,
                            bm25(pages_fts, 8.0, 4.0, 1.0, 0.2) AS rank,
                            snippet(pages_fts, 2, '<mark>', '</mark>', ' … ', 28) AS excerpt
                     FROM pages_fts
                     JOIN pages ON pages.page_id = pages_fts.rowid
                     WHERE pages_fts MATCH ? AND {where}
                     ORDER BY rank ASC, pages.page_id DESC
-                    LIMIT ? OFFSET ?""",
-                [match_query, *params[1:], safe_limit, safe_offset],
+                    LIMIT ?""",
+                [match_query, *params[1:], self.candidate_pool_max],
             ).fetchall()
-
-            results = tuple(
-                SearchResult(
-                    page_id=int(row["page_id"]),
-                    url=row["url"],
-                    title=row["title"] or row["url"],
-                    description=row["description"] or "",
-                    snippet=row["excerpt"] or "",
-                    language=row["language"] or "unknown",
-                    published_at=row["published_at"],
-                    score=float(row["rank"]),
-                )
-                for row in rows
-            )
-            return SearchResponse(cleaned, int(total), results, safe_limit, safe_offset)
+            candidates = [Candidate(
+                page_id=int(row["page_id"]), url=row["url"],
+                title=row["title"] or row["url"], description=row["description"] or "",
+                snippet=row["excerpt"] or "", language=row["language"] or "unknown",
+                published_at=row["published_at"], bm25_rank=float(row["rank"]),
+                pagerank=float(row["pagerank"] or 0.0),
+            ) for row in rows]
+            weights = config.ranking
+            scored = score_candidates(cleaned, candidates,
+                bm25_weight=weights.bm25_weight,
+                pagerank_weight=weights.pagerank_weight,
+                title_weight=weights.title_match_weight)
+            diversified = diversify_by_domain(scored, max_per_domain=weights.max_results_per_domain)
+            page = diversified[safe_offset:safe_offset + safe_limit]
+            results = tuple(SearchResult(
+                page_id=item.candidate.page_id, url=item.candidate.url,
+                title=item.candidate.title, description=item.candidate.description,
+                snippet=item.candidate.snippet, language=item.candidate.language,
+                published_at=item.candidate.published_at, score=item.score,
+            ) for item in page)
+            return SearchResponse(cleaned, total, results, safe_limit, safe_offset)
         except sqlite3.OperationalError as exc:
-            # FTS5 reports syntax errors for some punctuation-only input.
             if "fts5" in str(exc).lower() or "syntax error" in str(exc).lower():
                 return SearchResponse(cleaned, 0, (), safe_limit, safe_offset)
             raise
         finally:
             connection.close()
 
-
-def search(query: str, limit: int = 10, offset: int = 0,
-           language: str | None = None, database_path=None) -> SearchResponse:
-    """Convenience function for one-off searches."""
-    return SearchEngine(database_path=database_path).search(
-        query, limit=limit, offset=offset, language=language
-    )
+def search(query: str, limit: int = 10, offset: int = 0, language: str | None = None, database_path=None) -> SearchResponse:
+    return SearchEngine(database_path=database_path).search(query, limit=limit, offset=offset, language=language)
