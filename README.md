@@ -72,7 +72,7 @@ Defaults are intentionally laptop-friendly:
 - Minimum 1 second between requests to the same domain
 - 2 MiB maximum response body
 - 20 second total request timeout
-- 3 retries (exponential backoff is implemented in Stage 2)
+- 3 retries with exponential backoff
 - 10,000 page limit
 - Maximum link depth of 5
 
@@ -91,6 +91,21 @@ Environment variables:
 Before crawling real websites, replace the example contact URL in the User-Agent
 with a real project information/contact page. Respect robots.txt, site terms,
 and the configured per-domain delay. Do not crawl sites that disallow it.
+
+## Stage 2: run the crawler
+
+Set a real contact URL in `EASYSEARCH_USER_AGENT` before crawling. Start with a small, explicitly permitted site:
+
+```bash
+# Optional: restrict the crawl to one site and set a seed
+export EASYSEARCH_ALLOWED_DOMAINS=example.com
+export EASYSEARCH_USER_AGENT='EasySearchBot/0.1 (+https://your-domain.example/bot; contact: you@example.com)'
+python -m easysearch.crawler.cli --seed https://example.com/
+```
+
+On Windows PowerShell, use `$env:EASYSEARCH_ALLOWED_DOMAINS="example.com"` and set the other variables similarly. You can pass multiple `--seed` arguments. The crawler stores its frontier in SQLite, so queued URLs survive restarts; pages are saved with their raw HTML for Stage 3. Ctrl+C / SIGTERM stops workers and re-queues any item interrupted during a fetch.
+
+The crawler uses a persistent robots.txt cache (24-hour TTL), fails closed if robots.txt cannot be fetched, obeys the configured delay and any robots Crawl-delay, rechecks robots rules on redirects, restricts requests to public hosts, streams responses under the configured byte limit, and retries transient HTTP/network failures with exponential backoff. The allowlist is recommended for early runs. Do not use it against sites without permission.
 
 ## Delivery stages
 
