@@ -42,3 +42,13 @@ def test_normalize_tokens_pipeline():
     assert normalize_tokens("Bu kitoblar va yangiliklar", "uz-Latn") == [
         "kitob", "yangilik"
     ]
+
+
+def test_uzbek_yo_digraph_round_trip():
+    assert latin_to_cyrillic("daryo yo'l") == "дарё ёл"
+    assert "daryo" in query_variants("дарё")
+
+
+def test_uzbek_word_initial_ye():
+    assert latin_to_cyrillic("Yevropa") == "европа"
+    assert cyrillic_to_latin("Европа") == "yeвропa"
