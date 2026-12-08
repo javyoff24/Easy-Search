@@ -96,7 +96,7 @@
             const data = await response.json();
             list.replaceChildren(...data.suggestions.map(term => {
               const option = document.createElement('option');
-              option.value = value.replace(/\\S*$/, term);
+              option.value = value.replace(/\S*$/, term);
               return option;
             }));
           } catch (_) { /* Search suggestions are optional. */ }
