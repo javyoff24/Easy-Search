@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="uz">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,40 +8,40 @@
   <meta property="og:description" content="A fast, open-source multilingual search engine powered by BM25 and PageRank. No AI or paid APIs.">
   <meta property="og:image" content="https://raw.githubusercontent.com/javyoff24/Easy-Search/main/assets/easysearch-preview.svg">
   <link rel="icon" type="image/svg+xml" href="/static/easysearch-logo.svg">
-  <meta name="description" content="EasySearch — Uzbek, Russian va English sahifalari uchun klassik qidiruv tizimi.">
+  <meta name="description" content="EasySearch — a classic search engine for Uzbek, Russian, and English web pages.">
   <title>{% if query %}{{ query }} — {% endif %}EasySearch</title>
   <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/search" aria-label="EasySearch bosh sahifa"><img src="/static/easysearch-logo.svg" alt="" width="34" height="34">EasySearch</a>
-    <span class="top-note">Klassik qidiruv. Ortiqcha shovqinsiz.</span>
+    <a class="brand" href="/search" aria-label="EasySearch home"><img src="/static/easysearch-logo.svg" alt="" width="34" height="34">EasySearch</a>
+    <span class="top-note">Classic search. No unnecessary noise.</span>
   </header>
   <main class="shell">
     <section class="hero {% if query %}hero-compact{% endif %}">
       {% if not query %}
-        <img class="hero-logo" src="/static/easysearch-logo.svg" alt="EasySearch logotipi" width="76" height="76">
-        <div class="eyebrow">Ochiq manbali qidiruv tizimi</div>
-        <h1>Internetni <span>oson</span> qidiring.</h1>
-        <p class="subtitle">O‘zbek, Русский va English sahifalar orasidan keraklisini toping.</p>
+        <img class="hero-logo" src="/static/easysearch-logo.svg" alt="EasySearch logo" width="76" height="76">
+        <div class="eyebrow">Open-source search engine</div>
+        <h1>Search the web <span>easily</span>.</h1>
+        <p class="subtitle">Find what you need across Uzbek, Russian, and English web pages.</p>
       {% else %}
-        <h1 class="results-heading">Qidiruv natijalari</h1>
+        <h1 class="results-heading">Search results</h1>
       {% endif %}
       <form class="search-form" action="/search" method="get" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
-        <input type="search" name="q" value="{{ query }}" placeholder="Nimani qidirmoqchisiz?" aria-label="Qidiruv so‘rovi" maxlength="300" list="query-suggestions" autocomplete="off" autofocus>
+        <input type="search" name="q" value="{{ query }}" placeholder="What do you want to search for?" aria-label="Search query" maxlength="300" list="query-suggestions" autocomplete="off" autofocus>
         <datalist id="query-suggestions"></datalist>
         {% if language %}<input type="hidden" name="language" value="{{ language }}">{% endif %}
-        <button type="submit">Qidirish</button>
+        <button type="submit">Search</button>
       </form>
       {% if response.suggestion %}
-        <p class="did-you-mean">Balki <a href="/search?q={{ response.suggestion | urlencode }}">“{{ response.suggestion }}”</a> demoqchidirsiz?</p>
+        <p class="did-you-mean">Did you mean <a href="/search?q={{ response.suggestion | urlencode }}">“{{ response.suggestion }}”</a>?</p>
       {% endif %}
       {% if query %}
         <div class="meta-row">
-          <span>{{ response.total }} ta natija</span>
-          {% if language %}<span>Til: {{ language }}</span>{% endif %}
-          <a href="/search">Yangi qidiruv</a>
+          <span>{{ response.total }} {% if response.total == 1 %}result{% else %}results{% endif %}</span>
+          {% if language %}<span>Language: {{ language }}</span>{% endif %}
+          <a href="/search">New search</a>
         </div>
       {% endif %}
     </section>
@@ -58,27 +58,27 @@
         {% else %}
           <div class="empty">
             <div class="empty-icon">⌕</div>
-            <h2>Natija topilmadi</h2>
-            <p>Boshqa so‘z bilan qidirib ko‘ring yoki so‘rov imlosini tekshiring.</p>
+            <h2>No results found</h2>
+            <p>Try a different search term or check your spelling.</p>
           </div>
         {% endfor %}
       </section>
       {% if response.total > 10 %}
-        <nav class="pagination" aria-label="Sahifalar">
-          {% if page > 1 %}<a href="/search?q={{ query | urlencode }}&page={{ page - 1 }}{% if language %}&language={{ language }}{% endif %}">← Oldingi</a>{% endif %}
+        <nav class="pagination" aria-label="Pagination">
+          {% if page > 1 %}<a href="/search?q={{ query | urlencode }}&page={{ page - 1 }}{% if language %}&language={{ language }}{% endif %}">← Previous</a>{% endif %}
           <span>{{ page }} / {{ pages }}</span>
-          {% if page < pages %}<a href="/search?q={{ query | urlencode }}&page={{ page + 1 }}{% if language %}&language={{ language }}{% endif %}">Keyingi →</a>{% endif %}
+          {% if page < pages %}<a href="/search?q={{ query | urlencode }}&page={{ page + 1 }}{% if language %}&language={{ language }}{% endif %}">Next →</a>{% endif %}
         </nav>
       {% endif %}
     {% else %}
       <div class="features">
-        <div><span class="feature-icon">⌕</span><strong>Aniq qidiruv</strong><p>BM25 asosidagi klassik relevантlik.</p></div>
-        <div><span class="feature-icon">↗</span><strong>Ko‘p tilli</strong><p>O‘zbek lotin, kirill, rus va ingliz.</p></div>
-        <div><span class="feature-icon">◎</span><strong>Mustaqil</strong><p>AI, pullik API yoki API kalitlarisiz.</p></div>
+        <div><span class="feature-icon">⌕</span><strong>Relevant results</strong><p>Classic relevance ranking powered by BM25.</p></div>
+        <div><span class="feature-icon">↗</span><strong>Multilingual</strong><p>Uzbek Latin, Uzbek Cyrillic, Russian, and English.</p></div>
+        <div><span class="feature-icon">◎</span><strong>Independent</strong><p>No AI, paid APIs, or API keys.</p></div>
       </div>
     {% endif %}
   </main>
-  <footer><span>© EasySearch</span><span>Ochiq manbali · Bepul · Klassik IR</span></footer>
+  <footer><span>© EasySearch</span><span>Open source · Free · Classic information retrieval</span></footer>
 
   <script>
     (() => {
