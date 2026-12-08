@@ -52,3 +52,23 @@ def test_uzbek_yo_digraph_round_trip():
 def test_uzbek_word_initial_ye():
     assert latin_to_cyrillic("Yevropa") == "европа"
     assert cyrillic_to_latin("Европа") == "yevropa"
+
+
+def test_synonym_variants_are_deterministic_and_keep_original():
+    from easysearch.query.normalize import synonym_variants
+
+    variants = synonym_variants("yangi avtomobil")
+    assert variants[0] == "yangi avtomobil"
+    assert "yangi mashina" in variants
+    assert "yangi avto" in variants
+
+
+def test_synonym_expansion_is_not_applied_to_unknown_terms():
+    from easysearch.query.normalize import synonym_variants
+
+    assert synonym_variants("qwerty") == ("qwerty",)
+
+
+def test_uzbek_suffix_stemming():
+    assert stem_token("kitoblar", "uz") == "kitob"
+    assert stem_token("mashinalar", "uz") == "mashina"
