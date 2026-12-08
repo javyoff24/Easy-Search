@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -22,7 +22,6 @@ from easysearch.db.database import get_connection, initialize_database
 from easysearch.indexer.pipeline import PageIndexer
 from easysearch.query.search import SearchEngine
 from easysearch.ranking.pagerank import calculate_pagerank
-from easysearch.web.security import SlidingWindowRateLimiter
 
 logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent
@@ -49,41 +48,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     """Create an app; an optional database path makes isolated tests easy."""
     engine = SearchEngine(database_path=database_path)
     app = FastAPI(title="EasySearch", version="0.8.0")
-    app.state.rate_limiter = SlidingWindowRateLimiter(max_clients=10_000)
-    app.state.rate_limits = {
-        "/api/search": (60, 60),
-        "/api/suggest": (90, 60),
-        "/api/status": (30, 60),
-        "/search": (120, 60),
-    }
-
     @app.middleware("http")
     async def apply_security_controls(request: Request, call_next):
-        """Apply bounded per-client limits and baseline browser security headers."""
-        policy = app.state.rate_limits.get(request.url.path)
-        rate_headers = {}
-        if policy:
-            limit, window = policy
-            # Do not trust arbitrary X-Forwarded-For values: clients can spoof them.
-            client_key = request.client.host if request.client else "unknown"
-            allowed, remaining, retry_after = app.state.rate_limiter.check(
-                f"{client_key}:{request.url.path}", limit=limit, window_seconds=window
-            )
-            rate_headers = {
-                "X-RateLimit-Limit": str(limit),
-                "X-RateLimit-Remaining": str(remaining),
-            }
-            if not allowed:
-                response = JSONResponse(
-                    status_code=429,
-                    content={"detail": "Rate limit exceeded. Please try again later."},
-                    headers={**rate_headers, "Retry-After": str(retry_after)},
-                )
-            else:
-                response = await call_next(request)
-                response.headers.update(rate_headers)
-        else:
-            response = await call_next(request)
+        """Apply baseline browser security headers without request throttling."""
+        response = await call_next(request)
 
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
