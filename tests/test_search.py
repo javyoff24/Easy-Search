@@ -19,13 +19,16 @@ def indexed_db(tmp_path):
          "Последние новости", "ru", "Новости Узбекистана и Ташкента", "2025-06-01"),
         (3, "https://example.com/en", "Python search engine",
          "Search with SQLite", "en", "A classic search engine using SQLite FTS5", "2026-05-20"),
+        (4, "https://archive.example.net/news", "Yangiliklar arxivi",
+         "Eski yangiliklar", "uz-Latn", "Yangiliklar arxivi", "2025-04-10"),
     ]
     for page_id, url, title, description, language, body, published_at in pages:
+        domain = url.split("/")[2]
         connection.execute(
             """INSERT INTO pages(page_id,url,domain,title,description,language,
                body,clean_text,content_hash,indexed_at,published_at)
                VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?)""",
-            (page_id, url, "example.com", title, description, language,
+            (page_id, url, domain, title, description, language,
              body, title + " " + body, str(page_id), published_at),
         )
         connection.execute(
@@ -38,7 +41,7 @@ def indexed_db(tmp_path):
 
 
 def test_match_query_quotes_operators_and_builds_variants():
-    query = build_match_query("O'zbekiston OR \\"yangiliklari\\"")
+    query = build_match_query("O'zbekiston OR \"yangiliklari\"")
     assert " OR " in query
     assert "o'zbekiston" in query
     assert "ўзбекистон" in query
@@ -152,5 +155,5 @@ def test_date_operators_filter_published_dates(indexed_db):
     after = SearchEngine(indexed_db).search("yangiliklar after:2026-01-01")
     assert before.total == 1
     assert after.total == 1
-    assert before.results[0].page_id == 2
+    assert before.results[0].page_id == 4
     assert after.results[0].page_id == 1
