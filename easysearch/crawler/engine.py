@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import logging
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -44,6 +45,7 @@ class AsyncCrawler:
         self.stats = {"fetched": 0, "failed": 0, "skipped": 0, "discovered": 0,
                       "not_enqueued": 0}
         self.elapsed_seconds = 0.0
+        self._sitemap_origins: set[str] = set()
 
     async def seed(self, urls: tuple[str, ...] | list[str]) -> int:
         initialize_database(self.database_path)
@@ -135,6 +137,7 @@ class AsyncCrawler:
             policy = await self.robots.policy(self._client, current)
             if not policy.allows(current, self.config.user_agent):
                 return "skipped"
+            await self._discover_sitemaps(current, policy)
             response = await self._polite_get(current, registrable_domain(host), policy.crawl_delay)
             if isinstance(response, str):
                 return response
@@ -167,6 +170,105 @@ class AsyncCrawler:
                 self.stats["not_enqueued"] += len(queue_items) - added
             return "done"
         return "Too many redirects"
+
+
+    async def _discover_sitemaps(self, page_url: str, policy) -> None:
+        """Enqueue a bounded set of same-site URLs advertised by robots.txt."""
+        if self.config.max_sitemaps_per_domain <= 0 or self.config.max_sitemap_urls <= 0:
+            return
+        parts = urlsplit(page_url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        if origin in self._sitemap_origins:
+            return
+        self._sitemap_origins.add(origin)
+        sitemap_urls = list(policy.sitemaps[:self.config.max_sitemaps_per_domain])
+        if not sitemap_urls:
+            sitemap_urls = [origin + "/sitemap.xml"]
+        discovered: list[tuple[str, int, str | None]] = []
+        visited_sitemaps: set[str] = set()
+        remaining = self.config.max_sitemap_urls
+        for sitemap_url in sitemap_urls:
+            normalized = normalize_url(sitemap_url)
+            if not normalized or normalized in visited_sitemaps:
+                continue
+            sitemap_host = urlsplit(normalized).hostname or ""
+            if not is_allowed_domain(sitemap_host, self.config.allowed_domains):
+                continue
+            if not await asyncio.to_thread(host_resolves_publicly, sitemap_host):
+                continue
+            sitemap_policy = await self.robots.policy(self._client, normalized)
+            if not sitemap_policy.allows(normalized, self.config.user_agent):
+                continue
+            visited_sitemaps.add(normalized)
+            response = await self._polite_get(normalized, registrable_domain(sitemap_host), sitemap_policy.crawl_delay)
+            if isinstance(response, str) or response.status_code >= 400 or not response.content:
+                continue
+            try:
+                root = ET.fromstring(response.content)
+            except ET.ParseError:
+                logger.debug("Ignoring invalid sitemap XML: %s", normalized)
+                continue
+            root_name = root.tag.rsplit("}", 1)[-1].lower()
+            locs = [
+                (node.text or "").strip()
+                for node in root.iter()
+                if node.tag.rsplit("}", 1)[-1].lower() == "loc" and (node.text or "").strip()
+            ]
+            if root_name == "sitemapindex":
+                for child in locs[:self.config.max_sitemaps_per_domain]:
+                    child_url = normalize_url(child)
+                    if not child_url or child_url in visited_sitemaps:
+                        continue
+                    child_host = urlsplit(child_url).hostname or ""
+                    if not is_allowed_domain(child_host, self.config.allowed_domains):
+                        continue
+                    if not await asyncio.to_thread(host_resolves_publicly, child_host):
+                        continue
+                    child_policy = await self.robots.policy(self._client, child_url)
+                    if not child_policy.allows(child_url, self.config.user_agent):
+                        continue
+                    visited_sitemaps.add(child_url)
+                    child_response = await self._polite_get(child_url, registrable_domain(child_host), child_policy.crawl_delay)
+                    if isinstance(child_response, str) or child_response.status_code >= 400:
+                        continue
+                    try:
+                        child_root = ET.fromstring(child_response.content)
+                    except ET.ParseError:
+                        continue
+                    child_locs = [
+                        (node.text or "").strip()
+                        for node in child_root.iter()
+                        if node.tag.rsplit("}", 1)[-1].lower() == "loc" and (node.text or "").strip()
+                    ]
+                    for loc in child_locs:
+                        target = normalize_url(loc)
+                        if not target:
+                            continue
+                        target_host = urlsplit(target).hostname or ""
+                        if is_allowed_domain(target_host, self.config.allowed_domains):
+                            discovered.append((target, 1, normalized))
+                            remaining -= 1
+                            if remaining <= 0:
+                                break
+                    if remaining <= 0:
+                        break
+            elif root_name == "urlset":
+                for loc in locs:
+                    target = normalize_url(loc)
+                    if not target:
+                        continue
+                    target_host = urlsplit(target).hostname or ""
+                    if is_allowed_domain(target_host, self.config.allowed_domains):
+                        discovered.append((target, 1, normalized))
+                        remaining -= 1
+                        if remaining <= 0:
+                            break
+            if remaining <= 0:
+                break
+        if discovered:
+            added = self.frontier.enqueue_many(discovered, max_queued=self.config.max_queued_urls)
+            self.stats["discovered"] += added
+            self.stats["not_enqueued"] += len(discovered) - added
 
     async def _polite_get(self, url: str, domain: str, robots_delay: float | None):
         delay = max(self.config.per_domain_delay_seconds, robots_delay or 0.0)
