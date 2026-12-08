@@ -41,14 +41,14 @@ def indexed_db(tmp_path):
 
 
 def test_match_query_quotes_operators_and_builds_variants():
-    query = build_match_query("O'zbekiston OR \"yangiliklari\"")
+    query = build_match_query("O'zbekiston OR " + chr(34) + "yangiliklari" + chr(34))
     assert " OR " in query
     assert "o'zbekiston" in query
     assert "ўзбекистон" in query
 
 
 def test_match_query_includes_stemmed_form():
-    query = build_match_query("kitoblar")
+    query = build_match_query("O'zbekiston OR " + chr(34) + "yangiliklari" + chr(34))
     assert '"kitob"' in query
 
 
