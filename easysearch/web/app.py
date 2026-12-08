@@ -67,16 +67,49 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 crawler = AsyncCrawler(database_path=database_path)
                 added = await crawler.seed(seeds)
                 logger.info("EasySearch demo crawl seeded %d URLs", added)
-                crawl_stats = await crawler.crawl()
-                index_stats = await asyncio.to_thread(
-                    PageIndexer(database_path).index_pending, 250
+
+                # Index pages while the crawl is running so the search box
+                # becomes useful before the entire crawl queue is exhausted.
+                crawl_task = asyncio.create_task(crawler.crawl())
+
+                async def index_during_crawl():
+                    totals = {
+                        "processed": 0, "indexed": 0, "duplicates": 0,
+                        "empty": 0, "failed": 0,
+                    }
+                    indexer = PageIndexer(database_path)
+
+                    async def run_batch(size: int) -> int:
+                        stats = await asyncio.to_thread(
+                            indexer.index_pending, size, False
+                        )
+                        for key in totals:
+                            totals[key] += getattr(stats, key)
+                        if stats.processed:
+                            logger.info("EasySearch incremental index batch: %s", stats)
+                        return stats.processed
+
+                    while not crawl_task.done():
+                        await run_batch(50)
+                        await asyncio.sleep(2)
+
+                    while await run_batch(250) == 250:
+                        pass
+                    return totals
+
+                try:
+                    crawl_stats = await crawl_task
+                finally:
+                    index_totals = await index_during_crawl()
+                retry_stats = await asyncio.to_thread(
+                    PageIndexer(database_path).index_pending, 250, True
                 )
                 rank_stats = await asyncio.to_thread(
                     calculate_pagerank, database_path
                 )
                 logger.info(
-                    "EasySearch demo index ready: crawl=%s index=%s pagerank=%s",
-                    crawl_stats, index_stats, rank_stats,
+                    "EasySearch demo index ready: crawl=%s index=%s retry=%s pagerank=%s",
+                    crawl_stats, index_totals, retry_stats, rank_stats,
                 )
             except Exception:
                 logger.exception("EasySearch demo crawl/index failed")
