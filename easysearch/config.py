@@ -66,6 +66,8 @@ class RankingConfig:
     bm25_weight: float = 1.0
     pagerank_weight: float = 0.15
     title_match_weight: float = 0.25
+    description_match_weight: float = 0.10
+    url_match_weight: float = 0.05
     exact_phrase_weight: float = 0.10
     max_results_per_domain: int = 3
     pagerank_damping: float = 0.85
