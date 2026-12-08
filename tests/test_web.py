@@ -22,7 +22,7 @@ def test_search_page_renders_empty_query(tmp_path):
     response = client.get("/search")
     assert response.status_code == 200
     assert "EasySearch" in response.text
-    assert "Nimani qidirmoqchisiz?" in response.text
+    assert "What do you want to search for?" in response.text
 
 
 def test_api_returns_empty_results_for_blank_query(tmp_path):
