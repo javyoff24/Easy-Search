@@ -73,7 +73,7 @@ class RankingConfig:
     description_match_weight: float = 0.10
     url_match_weight: float = 0.05
     exact_phrase_weight: float = 0.10
-    max_results_per_domain: int = 3
+    max_results_per_domain: int = 2
     pagerank_damping: float = 0.85
 
 
