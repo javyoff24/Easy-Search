@@ -48,7 +48,7 @@ def test_match_query_quotes_operators_and_builds_variants():
 
 
 def test_match_query_includes_stemmed_form():
-    query = build_match_query("O'zbekiston OR " + chr(34) + "yangiliklari" + chr(34))
+    query = build_match_query("kitoblar")
     assert '"kitob"' in query
 
 
