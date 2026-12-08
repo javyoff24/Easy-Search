@@ -43,6 +43,11 @@ def test_match_query_quotes_operators_and_builds_variants():
     assert "ўзбекистон" in query
 
 
+def test_match_query_includes_stemmed_form():
+    query = build_match_query("kitoblar")
+    assert '"kitob"' in query
+
+
 def test_search_returns_bm25_ranked_results(indexed_db):
     response = SearchEngine(indexed_db).search("O'zbekiston yangiliklari")
     assert response.total >= 1
