@@ -29,6 +29,7 @@ class SearchResult:
     snippet: str
     language: str
     published_at: str | None
+    content_type: str
     score: float
 
 
@@ -158,7 +159,7 @@ class SearchEngine:
             ).fetchone()[0])
             rows = connection.execute(
                 f"""SELECT pages.page_id, pages.url, pages.title,
-                           pages.description, pages.language, pages.published_at,
+                           pages.description, pages.language, pages.published_at, pages.content_type,
                            pages.pagerank,
                            bm25(pages_fts, 8.0, 4.0, 1.0, 0.2) AS rank,
                            snippet(pages_fts, 2, '<mark>', '</mark>', ' … ', 28) AS excerpt
