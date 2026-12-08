@@ -3,46 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#2F6BFF">
-  <meta property="og:title" content="EasySearch — Classic Web Search">
-  <meta property="og:description" content="A fast, open-source multilingual search engine powered by BM25 and PageRank. No AI or paid APIs.">
-  <meta property="og:image" content="https://raw.githubusercontent.com/javyoff24/Easy-Search/main/assets/easysearch-preview.svg">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Search with EasySearch.">
   <link rel="icon" type="image/svg+xml" href="/static/easysearch-logo.svg">
-  <meta name="description" content="EasySearch — a classic search engine for Uzbek, Russian, and English web pages.">
   <title>{% if query %}{{ query }} — {% endif %}EasySearch</title>
   <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/search" aria-label="EasySearch home"><img src="/static/easysearch-logo.svg" alt="" width="34" height="34">EasySearch</a>
-    <span class="top-note">Classic search. No unnecessary noise.</span>
+    <a class="brand" href="/search" aria-label="EasySearch home">
+      <img src="/static/easysearch-logo.svg" alt="" width="34" height="34">
+      <span>EasySearch</span>
+    </a>
   </header>
+
   <main class="shell">
     <section class="hero {% if query %}hero-compact{% endif %}">
       {% if not query %}
-        <img class="hero-logo" src="/static/easysearch-logo.svg" alt="EasySearch logo" width="76" height="76">
-        <div class="eyebrow">Open-source search engine</div>
-        <h1>Search the web <span>easily</span>.</h1>
-        <p class="subtitle">Find what you need across Uzbek, Russian, and English web pages.</p>
+        <h1>What are you looking for?</h1>
+        <p class="subtitle">Search for websites, information and answers.</p>
       {% else %}
         <h1 class="results-heading">Search results</h1>
       {% endif %}
+
       <form class="search-form" action="/search" method="get" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
-        <input type="search" name="q" value="{{ query }}" placeholder="What do you want to search for?" aria-label="Search query" maxlength="300" list="query-suggestions" autocomplete="off" autofocus>
+        <input type="search" name="q" value="{{ query }}" placeholder="Search the web" aria-label="Search" maxlength="300" list="query-suggestions" autocomplete="off" autofocus>
         <datalist id="query-suggestions"></datalist>
         {% if language %}<input type="hidden" name="language" value="{{ language }}">{% endif %}
         <button type="submit">Search</button>
       </form>
-      <p class="search-tips">Operators: "exact phrase" · -exclude · site:example.com · lang:en · before:YYYY-MM-DD · after:YYYY-MM-DD</p>
+
       {% if response.suggestion %}
         <p class="did-you-mean">Did you mean <a href="/search?q={{ response.suggestion | urlencode }}">“{{ response.suggestion }}”</a>?</p>
       {% endif %}
+
       {% if query %}
         <div class="meta-row">
           <span>{{ response.total }} {% if response.total == 1 %}result{% else %}results{% endif %}</span>
-          {% if language %}<span>Language: {{ language }}</span>{% endif %}
-          <a href="/search">New search</a>
+          {% if language %}<span>{{ language }}</span>{% endif %}
+          <a href="/search" aria-label="Clear search">Clear</a>
         </div>
       {% endif %}
     </section>
@@ -51,35 +51,33 @@
       <section class="results" aria-live="polite">
         {% for item in response.results %}
           <article class="result">
-            <div class="result-url"><span class="url-dot"></span>{{ item.url }}{% if item.content_type == 'application/pdf' %}<span class="document-label">PDF</span>{% elif item.content_type == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' %}<span class="document-label">DOCX</span>{% elif item.content_type == 'text/plain' %}<span class="document-label">TXT</span>{% endif %}</div>
-            <h2><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h2>
+            <div class="result-url">
+              <span class="url-dot" aria-hidden="true"></span>
+              <span class="url-text">{{ item.url }}</span>
+              {% if item.content_type == 'application/pdf' %}<span class="document-label">PDF</span>{% elif item.content_type == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' %}<span class="document-label">DOCX</span>{% elif item.content_type == 'text/plain' %}<span class="document-label">TXT</span>{% endif %}
+            </div>
+            <h2><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title or item.url }}</a></h2>
             {% if item.snippet %}<p class="snippet">{{ highlight(item.snippet) }}</p>{% elif item.description %}<p class="snippet">{{ item.description }}</p>{% endif %}
-            <div class="result-foot"><span>{{ item.language }}</span>{% if item.published_at %}<span>{{ item.published_at }}</span>{% endif %}</div>
+            {% if item.published_at %}<div class="result-foot">{{ item.published_at }}</div>{% endif %}
           </article>
         {% else %}
           <div class="empty">
-            <div class="empty-icon">⌕</div>
             <h2>No results found</h2>
-            <p>Try a different search term or check your spelling.</p>
+            <p>Try another search or check the spelling.</p>
           </div>
         {% endfor %}
       </section>
       {% if response.total > 10 %}
-        <nav class="pagination" aria-label="Pagination">
-          {% if page > 1 %}<a href="/search?q={{ query | urlencode }}&page={{ page - 1 }}{% if language %}&language={{ language }}{% endif %}">← Previous</a>{% endif %}
+        <nav class="pagination" aria-label="Search result pages">
+          {% if page > 1 %}<a href="/search?q={{ query | urlencode }}&page={{ page - 1 }}{% if language %}&language={{ language }}{% endif %}">Previous</a>{% endif %}
           <span>{{ page }} / {{ pages }}</span>
-          {% if page < pages %}<a href="/search?q={{ query | urlencode }}&page={{ page + 1 }}{% if language %}&language={{ language }}{% endif %}">Next →</a>{% endif %}
+          {% if page < pages %}<a href="/search?q={{ query | urlencode }}&page={{ page + 1 }}{% if language %}&language={{ language }}{% endif %}">Next</a>{% endif %}
         </nav>
       {% endif %}
-    {% else %}
-      <div class="features">
-        <div><span class="feature-icon">⌕</span><strong>Relevant results</strong><p>Classic relevance ranking powered by BM25.</p></div>
-        <div><span class="feature-icon">↗</span><strong>Multilingual</strong><p>Uzbek Latin, Uzbek Cyrillic, Russian, and English.</p></div>
-        <div><span class="feature-icon">◎</span><strong>Independent</strong><p>No AI, paid APIs, or API keys.</p></div>
-      </div>
     {% endif %}
   </main>
-  <footer><span>© EasySearch</span><span>Open source · Free · Classic information retrieval</span></footer>
+
+  <footer><span>EasySearch</span></footer>
 
   <script>
     (() => {
@@ -98,10 +96,10 @@
             const data = await response.json();
             list.replaceChildren(...data.suggestions.map(term => {
               const option = document.createElement('option');
-              option.value = value.replace(/\S*$/, term);
+              option.value = value.replace(/\\S*$/, term);
               return option;
             }));
-          } catch (_) { /* Suggestions are optional. */ }
+          } catch (_) { /* Search suggestions are optional. */ }
         }, 180);
       });
     })();
