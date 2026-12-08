@@ -92,3 +92,34 @@ def query_variants(value: str) -> tuple[str, ...]:
         if candidate and candidate not in variants:
             variants.append(candidate)
     return tuple(variants)
+
+
+# Small, explicit Uzbek synonym groups. These are lexical rules, not AI.
+_SYNONYM_GROUPS = (
+    ("avtomobil", "mashina", "avto"),
+    ("yangilik", "xabar"),
+    ("telefon", "smartfon"),
+    ("shifokor", "doktor"),
+    ("ta'lim", "o'qish"),
+    ("internet", "tarmoq"),
+    ("kompyuter", "pc"),
+)
+_SYNONYMS: dict[str, tuple[str, ...]] = {}
+for _group in _SYNONYM_GROUPS:
+    for _term in _group:
+        _SYNONYMS[_term] = tuple(term for term in _group if term != _term)
+
+
+def synonym_variants(value: str) -> tuple[str, ...]:
+    """Return the original query plus safe one-term Uzbek synonym alternatives."""
+    original = normalize_text(value)
+    tokens = tokenize(original)
+    variants = [original] if original else []
+    for index, token in enumerate(tokens):
+        for synonym in _SYNONYMS.get(token, ()):
+            alternative = list(tokens)
+            alternative[index] = synonym
+            candidate = " ".join(alternative)
+            if candidate not in variants:
+                variants.append(candidate)
+    return tuple(variants)
