@@ -1,4 +1,4 @@
-"""SQLite FTS5 retrieval with BM25 and classical blended ranking."""
+""""SQLite FTS5 retrieval with BM25 and classical blended ranking."""
 from __future__ import annotations
 
 import re
@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from easysearch.config import config
 from easysearch.db.database import get_connection, initialize_database
 from easysearch.query.normalize import query_variants, synonym_variants, tokenize
+from easysearch.query.operators import parse_search_operators
 from easysearch.query.spell import autocomplete as vocabulary_autocomplete, correct_query
 from easysearch.query.text import normalize_tokens
 from easysearch.ranking.scorer import Candidate, diversify_by_domain, score_candidates
@@ -55,11 +56,8 @@ def build_match_query(query: str) -> str:
                 expanded.append(variant)
     for variant in expanded:
         token_sets = [tokenize(variant)]
-        # Add offline morphology alternatives while retaining the exact query.
         for language in ("uz-Latn", "ru", "en"):
-            stemmed = normalize_tokens(
-                variant, language, drop_stopwords=False, stem=True
-            )
+            stemmed = normalize_tokens(variant, language, drop_stopwords=False, stem=True)
             if stemmed and stemmed not in token_sets:
                 token_sets.append(stemmed)
         for tokens in token_sets:
@@ -87,7 +85,6 @@ class SearchEngine:
         self._initialized = False
 
     def _ensure_initialized(self) -> None:
-        """Run schema checks once per engine, not on every search request."""
         if self._initialized:
             return
         with self._init_lock:
@@ -122,17 +119,37 @@ class SearchEngine:
         safe_offset = max(0, int(offset))
         if not cleaned:
             return SearchResponse(cleaned, 0, (), safe_limit, safe_offset)
-        match_query = build_match_query(cleaned)
+
+        operators = parse_search_operators(cleaned)
+        match_query = build_match_query(operators.text)
+        for phrase in operators.phrases:
+            phrase_clause = '"' + phrase.replace('"', '""') + '"'
+            match_query = f"({match_query}) AND {phrase_clause}" if match_query else phrase_clause
+        for excluded in operators.excluded:
+            excluded_clause = _quote_token(excluded)
+            if excluded_clause and match_query:
+                match_query = f"({match_query}) NOT {excluded_clause}"
         if not match_query:
             return SearchResponse(cleaned, 0, (), safe_limit, safe_offset)
+
         self._ensure_initialized()
         connection = get_connection(self.database_path)
         try:
             filters = ["pages.duplicate_of_page_id IS NULL"]
             params: list[object] = [match_query]
-            if language:
+            selected_language = language or operators.language
+            if selected_language:
                 filters.append("pages.language = ?")
-                params.append(language)
+                params.append(selected_language)
+            if operators.site:
+                filters.append("(lower(pages.domain) = ? OR lower(pages.domain) LIKE ?)")
+                params.extend([operators.site, "%." + operators.site])
+            if operators.before:
+                filters.append("pages.published_at IS NOT NULL AND pages.published_at < ?")
+                params.append(operators.before)
+            if operators.after:
+                filters.append("pages.published_at IS NOT NULL AND pages.published_at > ?")
+                params.append(operators.after)
             where = " AND ".join(filters)
             total = int(connection.execute(
                 f"""SELECT COUNT(*) FROM pages_fts
@@ -169,9 +186,7 @@ class SearchEngine:
                 url_weight=weights.url_match_weight,
                 exact_phrase_weight=weights.exact_phrase_weight,
             )
-            diversified = diversify_by_domain(
-                scored, max_per_domain=weights.max_results_per_domain
-            )
+            diversified = diversify_by_domain(scored, max_per_domain=weights.max_results_per_domain)
             page = diversified[safe_offset:safe_offset + safe_limit]
             results = tuple(SearchResult(
                 page_id=item.candidate.page_id, url=item.candidate.url,
@@ -181,14 +196,14 @@ class SearchEngine:
             ) for item in page)
             return SearchResponse(cleaned, total, results, safe_limit, safe_offset)
         except sqlite3.OperationalError as exc:
-            if "fts5" in str(exc).lower() or "syntax error" in str(exc).lower():
+            message = str(exc).lower()
+            if "fts5" in message or "syntax error" in message or "no such column" in message:
                 return SearchResponse(cleaned, 0, (), safe_limit, safe_offset)
             raise
         finally:
             connection.close()
 
     def suggest(self, prefix: str, limit: int = 8) -> list[str]:
-        """Get autocomplete suggestions from the local FTS vocabulary."""
         if not (prefix or "").strip():
             return []
         initialize_database(self.database_path)
@@ -200,7 +215,6 @@ class SearchEngine:
 
     def search(self, query: str, limit: int = 10, offset: int = 0,
                language: str | None = None) -> SearchResponse:
-        """Search with short-lived bounded caching and offline spelling correction."""
         cleaned = (query or "").strip()
         safe_limit = min(self.max_limit, max(1, int(limit)))
         safe_offset = max(0, int(offset))
@@ -210,27 +224,27 @@ class SearchEngine:
             return cached
 
         response = self._search_exact(cleaned, safe_limit, safe_offset, language)
-        if response.total or not cleaned or safe_offset:
+        operators = parse_search_operators(cleaned)
+        if response.total or not operators.text or safe_offset or operators.phrases or operators.excluded or operators.site or operators.before or operators.after:
             self._cache_set(cache_key, response)
             return response
 
         self._ensure_initialized()
         connection = get_connection(self.database_path)
         try:
-            corrected = correct_query(connection, cleaned)
+            corrected = correct_query(connection, operators.text)
         finally:
             connection.close()
-        if not corrected or corrected.casefold() == cleaned.casefold():
+        if not corrected or corrected.casefold() == operators.text.casefold():
             self._cache_set(cache_key, response)
             return response
-        retry = self._search_exact(corrected, safe_limit, safe_offset, language)
+        retry_query = corrected
+        retry = self._search_exact(retry_query, safe_limit, safe_offset, language)
         if not retry.total:
             self._cache_set(cache_key, response)
             return response
-        corrected_response = SearchResponse(
-            cleaned, retry.total, retry.results, retry.limit, retry.offset,
-            suggestion=corrected,
-        )
+        corrected_response = SearchResponse(cleaned, retry.total, retry.results,
+                                             retry.limit, retry.offset, suggestion=corrected)
         self._cache_set(cache_key, corrected_response)
         return corrected_response
 
