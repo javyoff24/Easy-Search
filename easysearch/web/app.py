@@ -97,10 +97,11 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                         pass
                     return totals
 
+                index_task = asyncio.create_task(index_during_crawl())
                 try:
                     crawl_stats = await crawl_task
                 finally:
-                    index_totals = await index_during_crawl()
+                    index_totals = await index_task
                 retry_stats = await asyncio.to_thread(
                     PageIndexer(database_path).index_pending, 250, True
                 )
