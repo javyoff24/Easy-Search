@@ -441,10 +441,12 @@ corresponding FTS document.
 The public demo is hosted on Render. A free web-service filesystem is
 ephemeral: SQLite data can disappear on a restart or redeploy. Do not treat a
 free ephemeral instance as a durable search index. A stable deployment needs a
-persistent disk (or a deliberate external storage architecture), backups, and
-a configured crawler identity/contact. Keep the crawler disabled until those
-requirements are met. Search requests query the local index; they do not crawl
-the internet on demand.
+persistent disk (or a deliberate external storage architecture) and backups.
+When `EASYSEARCH_ALLOWED_DOMAINS` is empty, the crawler can follow permitted
+links across public websites; when populated, it restricts crawling to those
+domains. Search requests query the local index; they do not crawl the internet
+on demand. The index grows only as the crawler discovers and successfully
+indexes pages.
 
 ## License, policies, and security
 
@@ -468,17 +470,9 @@ representative corpus, and persistent storage plus operational monitoring are
 configured.
 
 
-## API safety and rate limits
+## API security
 
-The public read-only endpoints use an in-process sliding-window rate limiter keyed by the connecting client address. Default limits are:
-
-| Endpoint | Limit |
-| --- | ---: |
-| `GET /api/search` | 60 requests / minute |
-| `GET /api/suggest` | 90 requests / minute |
-| `GET /api/status` | 30 requests / minute |
-| `GET /search` | 120 requests / minute |
-
-A limited request receives HTTP `429`, a `Retry-After` header, and `X-RateLimit-Limit` / `X-RateLimit-Remaining` headers. API responses are marked `Cache-Control: no-store`. The app also sets baseline browser security headers and does not trust client-supplied `X-Forwarded-For` values.
-
-**Deployment note:** limits are process-local and reset on restart. They are suitable for the current single-instance demo, but are not a shared/global quota across multiple workers or instances. A production multi-instance deployment should move counters to a shared store or enforce limits at a trusted reverse proxy.
+EasySearch does not impose an application-level request rate limit. The API
+retains input validation and browser security headers, and API responses use
+`Cache-Control: no-store`. The crawler still follows each website's robots.txt
+rules and uses per-domain delays to avoid overwhelming websites.
