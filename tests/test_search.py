@@ -3,6 +3,7 @@ import sqlite3
 import pytest
 
 from easysearch.db.database import initialize_database
+from easysearch.query.operators import parse_search_operators
 from easysearch.query.search import SearchEngine, build_match_query
 
 
@@ -13,19 +14,19 @@ def indexed_db(tmp_path):
     connection = sqlite3.connect(path)
     pages = [
         (1, "https://example.com/uz", "O'zbekiston yangiliklari",
-         "Bugungi yangiliklar", "uz-Latn", "O'zbekiston va Toshkent haqida yangiliklar"),
+         "Bugungi yangiliklar", "uz-Latn", "O'zbekiston va Toshkent haqida yangiliklar", "2026-01-15"),
         (2, "https://example.com/ru", "Новости Узбекистана",
-         "Последние новости", "ru", "Новости Узбекистана и Ташкента"),
+         "Последние новости", "ru", "Новости Узбекистана и Ташкента", "2025-06-01"),
         (3, "https://example.com/en", "Python search engine",
-         "Search with SQLite", "en", "A classic search engine using SQLite FTS5"),
+         "Search with SQLite", "en", "A classic search engine using SQLite FTS5", "2026-05-20"),
     ]
-    for page_id, url, title, description, language, body in pages:
+    for page_id, url, title, description, language, body, published_at in pages:
         connection.execute(
             """INSERT INTO pages(page_id,url,domain,title,description,language,
-               body,clean_text,content_hash,indexed_at)
-               VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)""",
+               body,clean_text,content_hash,indexed_at,published_at)
+               VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?)""",
             (page_id, url, "example.com", title, description, language,
-             body, title + " " + body, str(page_id)),
+             body, title + " " + body, str(page_id), published_at),
         )
         connection.execute(
             "INSERT INTO pages_fts(rowid,title,headings,body,url) VALUES(?,?,?,?,?)",
@@ -37,7 +38,7 @@ def indexed_db(tmp_path):
 
 
 def test_match_query_quotes_operators_and_builds_variants():
-    query = build_match_query("O'zbekiston OR \"yangiliklari\"")
+    query = build_match_query("O'zbekiston OR \\"yangiliklari\\"")
     assert " OR " in query
     assert "o'zbekiston" in query
     assert "ўзбекистон" in query
@@ -80,7 +81,6 @@ def test_limit_is_capped(indexed_db):
     assert response.limit == 5
 
 
-
 def test_search_cache_reuses_response(indexed_db):
     engine = SearchEngine(indexed_db)
     first = engine.search("Python search")
@@ -111,3 +111,46 @@ def test_search_cache_is_bounded(indexed_db):
     for query in ("Python", "search", "SQLite"):
         engine.search(query)
     assert len(engine._cache) <= 2
+
+
+def test_operator_parser_extracts_filters_and_exclusions():
+    parsed = parse_search_operators('"exact phrase" python -sqlite site:example.com lang:en before:2026-12-01 after:2025-01-01')
+    assert parsed.phrases == ("exact phrase",)
+    assert parsed.text == "python"
+    assert parsed.excluded == ("sqlite",)
+    assert parsed.site == "example.com"
+    assert parsed.language == "en"
+    assert parsed.before == "2026-12-01"
+    assert parsed.after == "2025-01-01"
+
+
+def test_site_operator_filters_domain(indexed_db):
+    response = SearchEngine(indexed_db).search("Python site:example.com")
+    assert response.total == 1
+    assert response.results[0].page_id == 3
+
+
+def test_language_operator_filters_language(indexed_db):
+    response = SearchEngine(indexed_db).search("search lang:en")
+    assert response.total == 1
+    assert response.results[0].language == "en"
+
+
+def test_exclusion_operator_removes_matching_documents(indexed_db):
+    response = SearchEngine(indexed_db).search("Python -SQLite")
+    assert response.total == 0
+
+
+def test_exact_phrase_operator_requires_adjacent_phrase(indexed_db):
+    response = SearchEngine(indexed_db).search('"Python search"')
+    assert response.total == 1
+    assert response.results[0].page_id == 3
+
+
+def test_date_operators_filter_published_dates(indexed_db):
+    before = SearchEngine(indexed_db).search("yangiliklar before:2026-01-01")
+    after = SearchEngine(indexed_db).search("yangiliklar after:2026-01-01")
+    assert before.total == 1
+    assert after.total == 1
+    assert before.results[0].page_id == 2
+    assert after.results[0].page_id == 1
