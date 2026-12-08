@@ -343,10 +343,10 @@ Additional environment variables:
 | Variable | Default | Purpose |
 |---|---:|---|
 | `EASYSEARCH_MAX_LINKS_PER_PAGE` | `500` | Maximum allowed links extracted from one HTML page |
-| `EASYSEARCH_MAX_QUEUED_URLS` | `100000` | Maximum queued plus in-flight URLs |
+| `EASYSEARCH_MAX_QUEUED_URLS` | `100000` | Maximum queued plus in-flight URLs |\n| `EASYSEARCH_MAX_SITEMAPS_PER_DOMAIN` | `5` | Maximum sitemap files checked per site (0 disables sitemap discovery) |\n| `EASYSEARCH_MAX_SITEMAP_URLS` | `2000` | Maximum URLs imported from sitemaps per site (0 disables import) |
 | `EASYSEARCH_WORKERS` | `20` (hard cap 64) | Concurrent workers |
 
-The crawler summary includes fetched/failed/skipped counts, discovered URLs,
+The crawler also imports a bounded number of URLs from `Sitemap:` directives in robots.txt (or `/sitemap.xml` when no directive exists), including one level of sitemap indexes. Sitemap files and target URLs are checked against the domain allowlist and robots rules; URL imports share the normal queue cap and are deduplicated. Set `EASYSEARCH_MAX_SITEMAPS_PER_DOMAIN=0` or `EASYSEARCH_MAX_SITEMAP_URLS=0` to disable this feature.\n\nThe crawler summary includes fetched/failed/skipped counts,
 URLs not enqueued (duplicates or queue cap), remaining queued items, elapsed time, and pages per second.
 The indexer now commits each bounded batch once, with per-page savepoints so a
 single malformed document does not discard other successful pages in that batch.
