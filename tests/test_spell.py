@@ -45,6 +45,14 @@ def test_search_retries_a_corrected_query(tmp_path):
     assert response.results[0].page_id == 1
 
 
+def test_spelling_correction_can_fix_first_character(tmp_path):
+    connection = sqlite3.connect(vocabulary_db(tmp_path))
+    try:
+        assert correct_query(connection, "xangiliklari") == "yangiliklari"
+    finally:
+        connection.close()
+
+
 def test_short_words_are_not_autocorrected(tmp_path):
     response = SearchEngine(vocabulary_db(tmp_path)).search("yo")
     assert response.suggestion is None
