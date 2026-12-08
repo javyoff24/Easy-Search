@@ -193,7 +193,9 @@ class SearchEngine:
                 page_id=item.candidate.page_id, url=item.candidate.url,
                 title=item.candidate.title, description=item.candidate.description,
                 snippet=item.candidate.snippet, language=item.candidate.language,
-                published_at=item.candidate.published_at, score=item.score,
+                published_at=item.candidate.published_at,
+                content_type=item.candidate.content_type if hasattr(item.candidate, "content_type") else "text/html",
+                score=item.score,
             ) for item in page)
             return SearchResponse(cleaned, total, results, safe_limit, safe_offset)
         except sqlite3.OperationalError as exc:
