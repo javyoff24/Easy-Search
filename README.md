@@ -466,3 +466,19 @@ runtime SQLite build includes FTS5. The project should not be described as
 production-ready until CI passes, indexing/search is exercised against a
 representative corpus, and persistent storage plus operational monitoring are
 configured.
+
+
+## API safety and rate limits
+
+The public read-only endpoints use an in-process sliding-window rate limiter keyed by the connecting client address. Default limits are:
+
+| Endpoint | Limit |
+| --- | ---: |
+| `GET /api/search` | 60 requests / minute |
+| `GET /api/suggest` | 90 requests / minute |
+| `GET /api/status` | 30 requests / minute |
+| `GET /search` | 120 requests / minute |
+
+A limited request receives HTTP `429`, a `Retry-After` header, and `X-RateLimit-Limit` / `X-RateLimit-Remaining` headers. API responses are marked `Cache-Control: no-store`. The app also sets baseline browser security headers and does not trust client-supplied `X-Forwarded-For` values.
+
+**Deployment note:** limits are process-local and reset on restart. They are suitable for the current single-instance demo, but are not a shared/global quota across multiple workers or instances. A production multi-instance deployment should move counters to a shared store or enforce limits at a trusted reverse proxy.
