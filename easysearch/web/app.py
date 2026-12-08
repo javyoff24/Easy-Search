@@ -143,7 +143,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             crawled = connection.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
             pending = connection.execute(
                 """SELECT COUNT(*) FROM pages
-                   WHERE raw_html <> '' AND (
+                   WHERE (raw_html <> '' OR raw_content IS NOT NULL) AND (
                      indexed_at IS NULL OR (
                        duplicate_of_page_id IS NULL AND NOT EXISTS (
                          SELECT 1 FROM pages_fts WHERE pages_fts.rowid = pages.page_id
@@ -155,7 +155,15 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "SELECT COUNT(*) FROM pages WHERE index_error IS NOT NULL AND indexed_at IS NULL"
             ).fetchone()[0]
             missing_html = connection.execute(
-                "SELECT COUNT(*) FROM pages WHERE raw_html = ''"
+                "SELECT COUNT(*) FROM pages WHERE raw_html = '' AND raw_content IS NULL"
+            ).fetchone()[0]
+            pdf_documents = connection.execute(
+                "SELECT COUNT(*) FROM pages WHERE content_type = 'application/pdf' AND indexed_at IS NOT NULL"
+            ).fetchone()[0]
+            other_documents = connection.execute(
+                """SELECT COUNT(*) FROM pages WHERE content_type IN (
+                   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                   'text/plain') AND indexed_at IS NOT NULL"""
             ).fetchone()[0]
             empty = connection.execute(
                 "SELECT COUNT(*) FROM pages WHERE indexed_at IS NOT NULL "
@@ -175,6 +183,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "index_failed_pages": failed_indexing,
                 "empty_pages": empty,
                 "pages_without_html": missing_html,
+                "indexed_pdf_documents": pdf_documents,
+                "indexed_other_documents": other_documents,
                 "queue": queue,
             }
         finally:
@@ -204,6 +214,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     "snippet": item.snippet,
                     "language": item.language,
                     "published_at": item.published_at,
+                    "content_type": item.content_type,
                     "score": item.score,
                 }
                 for item in response.results
