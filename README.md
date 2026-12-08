@@ -37,6 +37,7 @@ EasySearch is an open-source search engine project focused on classic informatio
 - **Respectful crawling:** asynchronous crawling, persistent frontier, robots.txt checks, per-domain delays, bounded queues and response sizes.
 - **Multilingual parsing:** Uzbek Latin/Cyrillic, Russian and English language heuristics.
 - **Full-text indexing:** SQLite FTS5 inverted index with snippets and duplicate handling.
+- **Document search:** extracts text from PDF, DOCX, and TXT files and indexes it alongside web pages; scanned PDFs without an embedded text layer are reported rather than silently indexed empty.
 - **Classical ranking:** BM25 relevance, PageRank link authority, title matching and domain diversity.
 - **Query helpers:** Unicode normalization, Uzbek transliteration variants, lexical typo correction and autocomplete.
 - **Web interface and API:** responsive search UI, pagination, language filtering and JSON endpoints.
@@ -102,6 +103,7 @@ Install dependencies:
 ```bash
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+# PDF extraction uses the open-source pypdf library.
 ```
 
 Initialize the SQLite database:
@@ -153,7 +155,7 @@ export EASYSEARCH_USER_AGENT='EasySearchBot/0.1 (+https://your-domain.example/bo
 python -m easysearch.crawler.cli --seed https://example.com/
 ```
 
-On Windows PowerShell, use `$env:EASYSEARCH_ALLOWED_DOMAINS="example.com"` and set the other variables similarly. You can pass multiple `--seed` arguments. The crawler stores its frontier in SQLite, so queued URLs survive restarts; pages are saved with their raw HTML for Stage 3. Ctrl+C / SIGTERM stops workers and re-queues any item interrupted during a fetch.
+On Windows PowerShell, use `$env:EASYSEARCH_ALLOWED_DOMAINS="example.com"` and set the other variables similarly. You can pass multiple `--seed` arguments. The crawler stores its frontier in SQLite, so queued URLs survive restarts; HTML pages are saved with their raw HTML; supported PDF, DOCX, and TXT documents are stored as bounded binary content for Stage 3. Ctrl+C / SIGTERM stops workers and re-queues any item interrupted during a fetch.
 
 The crawler uses a persistent robots.txt cache (24-hour TTL), fails closed if robots.txt cannot be fetched, obeys the configured delay and any robots Crawl-delay, rechecks robots rules on redirects, restricts requests to public hosts, streams responses under the configured byte limit, and retries transient HTTP/network failures with exponential backoff. The allowlist is recommended for early runs. Do not use it against sites without permission.
 
@@ -165,9 +167,9 @@ After the crawler has saved HTML, build the searchable FTS5 index:
 python -m easysearch.indexer.cli
 ```
 
-The parser extracts the title, meta description, headings, main text, canonical URL and publication date. It detects Uzbek Latin/Cyrillic, Russian and English using deterministic language detection plus Uzbek-specific script/word rules. FTS5 indexes title, headings, body and URL. Exact normalized-text duplicates are retained in the pages table but only one copy is placed in the search index; duplicate rows point to their original page. New crawls mark the page as pending for re-indexing.
+The parser extracts the title, meta description, headings, main text, canonical URL and publication date from HTML. PDF, DOCX, and plain-text responses are also extracted and indexed; PDF page extraction is bounded to 1,000 pages and 2 million characters. Scanned/image-only PDFs are not OCR'd and are reported as extraction failures. It detects Uzbek Latin/Cyrillic, Russian and English using deterministic language detection plus Uzbek-specific script/word rules. FTS5 indexes title, headings, body and URL. Exact normalized-text duplicates are retained in the pages table but only one copy is placed in the search index; duplicate rows point to their original page. New crawls mark the page as pending for re-indexing.
 
-To rebuild all parsed fields and the FTS index from stored HTML:
+To rebuild all parsed fields and the FTS index from stored HTML and supported stored documents:
 
 ```bash
 python -m easysearch.indexer.cli --rebuild
