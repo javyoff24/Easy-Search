@@ -23,6 +23,10 @@ def test_indexer_indexes_and_deduplicates_content(tmp_path):
         assert rows[0]["duplicate_of_page_id"] is None
         assert rows[1]["duplicate_of_page_id"] == rows[0]["page_id"]
         assert count == 1
+        stem_count = connection.execute(
+            "SELECT COUNT(*) FROM pages_fts WHERE pages_fts MATCH 'yangilik'"
+        ).fetchone()[0]
+        assert stem_count == 1
         match_count = connection.execute(
             "SELECT COUNT(*) FROM pages_fts WHERE pages_fts MATCH 'yangiliklar'"
         ).fetchone()[0]
