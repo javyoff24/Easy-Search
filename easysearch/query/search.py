@@ -176,6 +176,7 @@ class SearchEngine:
                 snippet=row["excerpt"] or "", language=row["language"] or "unknown",
                 published_at=row["published_at"], bm25_rank=float(row["rank"]),
                 pagerank=float(row["pagerank"] or 0.0),
+                content_type=row["content_type"] or "text/html",
             ) for row in rows]
             weights = config.ranking
             scored = score_candidates(
