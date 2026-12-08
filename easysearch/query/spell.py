@@ -11,9 +11,9 @@ def _term_candidates(connection: sqlite3.Connection, token: str, cap: int = 5000
         return []
     rows = connection.execute(
         """SELECT term FROM vocabulary_fts
-           WHERE substr(term, 1, 1) = ? AND length(term) BETWEEN ? AND ?
+           WHERE length(term) BETWEEN ? AND ?
            ORDER BY cnt DESC LIMIT ?""",
-        (token[0], max(3, len(token) - 2), len(token) + 2, cap),
+        (max(3, len(token) - 2), len(token) + 2, cap),
     ).fetchall()
     return [str(row[0]) for row in rows]
 
