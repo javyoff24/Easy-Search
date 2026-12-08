@@ -78,3 +78,36 @@ def test_empty_and_punctuation_queries_return_no_results(indexed_db):
 def test_limit_is_capped(indexed_db):
     response = SearchEngine(indexed_db, max_limit=5).search("news", limit=500)
     assert response.limit == 5
+
+
+
+def test_search_cache_reuses_response(indexed_db):
+    engine = SearchEngine(indexed_db)
+    first = engine.search("Python search")
+    second = engine.search("Python search")
+    assert first is second
+    assert len(engine._cache) == 1
+
+
+def test_search_cache_is_separated_by_language(indexed_db):
+    engine = SearchEngine(indexed_db)
+    all_languages = engine.search("search")
+    english_only = engine.search("search", language="en")
+    assert all_languages.total >= english_only.total
+    assert all_languages is not english_only
+
+
+def test_search_cache_expires(indexed_db):
+    engine = SearchEngine(indexed_db)
+    engine._cache_ttl = -1
+    first = engine.search("Python search")
+    second = engine.search("Python search")
+    assert first is not second
+
+
+def test_search_cache_is_bounded(indexed_db):
+    engine = SearchEngine(indexed_db)
+    engine._cache_max_entries = 2
+    for query in ("Python", "search", "SQLite"):
+        engine.search(query)
+    assert len(engine._cache) <= 2
