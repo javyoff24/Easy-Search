@@ -50,6 +50,10 @@ def initialize_database(database_path: Path | str | None = None) -> None:
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(pages)")}
         if "raw_html" not in columns:
             connection.execute("ALTER TABLE pages ADD COLUMN raw_html TEXT NOT NULL DEFAULT ''")
+        if "raw_content" not in columns:
+            connection.execute("ALTER TABLE pages ADD COLUMN raw_content BLOB")
+        if "content_type" not in columns:
+            connection.execute("ALTER TABLE pages ADD COLUMN content_type TEXT NOT NULL DEFAULT 'text/html'")
         if "duplicate_of_page_id" not in columns:
             connection.execute("ALTER TABLE pages ADD COLUMN duplicate_of_page_id INTEGER REFERENCES pages(page_id) ON DELETE SET NULL")
         if "indexed_at" not in columns:
@@ -61,7 +65,7 @@ def initialize_database(database_path: Path | str | None = None) -> None:
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pages_indexed_at ON pages(indexed_at)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pages_duplicate ON pages(duplicate_of_page_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pages_search_filter ON pages(duplicate_of_page_id, language, page_id)")
-        connection.execute("UPDATE schema_version SET version = 3")
+        connection.execute("UPDATE schema_version SET version = 4")
         connection.commit()
         logger.info("EasySearch database initialized at %s", database_path or config.database_path)
     finally:
