@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#2F6BFF">\n  <meta property="og:title" content="EasySearch — Classic Web Search">\n  <meta property="og:description" content="A fast, open-source multilingual search engine powered by BM25 and PageRank. No AI or paid APIs.">\n  <meta property="og:image" content="https://raw.githubusercontent.com/javyoff24/Easy-Search/main/assets/easysearch-preview.svg">\n  <link rel="icon" type="image/svg+xml" href="/static/easysearch-logo.svg">
   <meta name="description" content="EasySearch — Uzbek, Russian va English sahifalari uchun klassik qidiruv tizimi.">
   <title>{% if query %}{{ query }} — {% endif %}EasySearch</title>
   <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/search" aria-label="EasySearch bosh sahifa"><span class="brand-mark">e</span>EasySearch</a>
+    <a class="brand" href="/search" aria-label="EasySearch bosh sahifa"><img src="/static/easysearch-logo.svg" alt="" width="34" height="34">EasySearch</a>
     <span class="top-note">Klassik qidiruv. Ortiqcha shovqinsiz.</span>
   </header>
   <main class="shell">

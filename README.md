@@ -1,3 +1,53 @@
+<div align="center">
+  <img src="assets/easysearch-logo.svg" width="104" height="104" alt="EasySearch logo">
+  <h1>EasySearch</h1>
+  <p><strong>A fast, classic, multilingual web search engine — built without AI or paid APIs.</strong></p>
+  <p><a href="https://easysearch-demo.onrender.com"><strong>Live Demo</strong></a> · <a href="https://easysearch-demo.onrender.com/search">Search</a> · <a href="https://easysearch-demo.onrender.com/api/status">API Status</a> · <a href="https://github.com/javyoff24/Easy-Search/issues">Report a bug</a></p>
+  <p><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+"> <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License"> <img src="https://img.shields.io/badge/Search-BM25%20%2B%20PageRank-2F6BFF" alt="BM25 and PageRank"> <img src="https://img.shields.io/badge/AI-None-555555" alt="No AI"></p>
+</div>
+
+![EasySearch preview](assets/easysearch-preview.svg)
+
+## About
+
+EasySearch is an open-source search engine project focused on classic information retrieval. It discovers pages with a respectful crawler, extracts and indexes content, then ranks matches using BM25 text relevance and PageRank link analysis. It supports Uzbek (Latin and Cyrillic), Russian, and English content.
+
+**No AI, LLMs, machine learning, embeddings, paid search APIs, or API keys.** The goal is to keep search understandable, reproducible, self-hostable, and free to run with open-source software.
+
+## Quick links
+
+| Resource | Link |
+|---|---|
+| Live search demo | https://easysearch-demo.onrender.com |
+| Search page | https://easysearch-demo.onrender.com/search |
+| API status and index diagnostics | https://easysearch-demo.onrender.com/api/status |
+| JSON search API | https://easysearch-demo.onrender.com/api/search?q=yangiliklar |
+| Autocomplete API | https://easysearch-demo.onrender.com/api/suggest?q=yang |
+| Source code | https://github.com/javyoff24/Easy-Search |
+| Issues / bug reports | https://github.com/javyoff24/Easy-Search/issues |
+| Discussions | https://github.com/javyoff24/Easy-Search/discussions |
+| Releases | https://github.com/javyoff24/Easy-Search/releases |
+| MIT License | [LICENSE](LICENSE) |
+| Crawler policy | [CRAWLING_POLICY.md](CRAWLING_POLICY.md) |
+| Security policy | [SECURITY.md](SECURITY.md) |
+| Contributing guide | [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+## Features
+
+- **Respectful crawling:** asynchronous crawling, persistent frontier, robots.txt checks, per-domain delays, bounded queues and response sizes.
+- **Multilingual parsing:** Uzbek Latin/Cyrillic, Russian and English language heuristics.
+- **Full-text indexing:** SQLite FTS5 inverted index with snippets and duplicate handling.
+- **Classical ranking:** BM25 relevance, PageRank link authority, title matching and domain diversity.
+- **Query helpers:** Unicode normalization, Uzbek transliteration variants, lexical typo correction and autocomplete.
+- **Web interface and API:** responsive search UI, pagination, language filtering and JSON endpoints.
+- **Open source:** MIT licensed; no paid APIs or API keys required.
+
+## Current demo limitations
+
+The hosted demo searches its **own local index**, not the entire live internet. Search coverage depends on which pages have been crawled and successfully indexed. The current Render free service uses ephemeral storage, so its SQLite index can be lost after a restart or redeploy and may need to be rebuilt. The demo is for experimentation, not a claim of internet-wide coverage or production-scale availability.
+
+---
+
 # EasySearch
 
 EasySearch is a learning-focused classic web search engine for Uzbek (Latin and
