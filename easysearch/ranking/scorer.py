@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from statistics import median
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from easysearch.query.normalize import normalize_text, query_variants, tokenize
 
@@ -28,14 +28,31 @@ class ScoredCandidate:
     score: float
 
 
-def title_match_score(query: str, title: str) -> float:
-    """Fraction of distinct query terms present in the title."""
-    title_terms = set(tokenize(title))
+def _field_coverage(query: str, value: str) -> float:
+    """Best query-term coverage across normalized script/morphology variants."""
+    field_terms = set(tokenize(value))
     variants = [set(tokenize(variant)) for variant in query_variants(query)]
     variants = [terms for terms in variants if terms]
-    if not variants:
+    if not field_terms or not variants:
         return 0.0
-    return max(len(terms & title_terms) / len(terms) for terms in variants)
+    return max(len(terms & field_terms) / len(terms) for terms in variants)
+
+
+def title_match_score(query: str, title: str) -> float:
+    """Fraction of distinct query terms present in the title."""
+    return _field_coverage(query, title)
+
+
+def description_match_score(query: str, description: str) -> float:
+    """Query coverage in the page description."""
+    return _field_coverage(query, description)
+
+
+def url_match_score(query: str, url: str) -> float:
+    """Query coverage in the decoded URL path and hostname."""
+    parsed = urlsplit(url)
+    searchable_url = unquote(f"{parsed.hostname or ''} {parsed.path}").replace("-", " ").replace("_", " ")
+    return _field_coverage(query, searchable_url)
 
 
 def exact_phrase_score(query: str, candidate: Candidate) -> float:
@@ -67,8 +84,10 @@ def score_candidates(query: str, candidates: list[Candidate], *,
                      bm25_weight: float = 1.0,
                      pagerank_weight: float = 0.15,
                      title_weight: float = 0.25,
+                     description_weight: float = 0.10,
+                     url_weight: float = 0.05,
                      exact_phrase_weight: float = 0.10) -> list[ScoredCandidate]:
-    """Blend robust BM25 relevance, PageRank, title coverage, and phrase match."""
+    """Blend BM25, PageRank, and query matches in important page fields."""
     if not candidates:
         return []
     bm25_scores = _bm25_relevance([item.bm25_rank for item in candidates])
@@ -76,23 +95,26 @@ def score_candidates(query: str, candidates: list[Candidate], *,
     pr_values = [math.log1p(max(0.0, item.pagerank)) for item in candidates]
     max_pr = max(pr_values, default=0.0)
     pr_scores = [value / max_pr if max_pr else 0.0 for value in pr_values]
-    weights = [max(0.0, value) for value in
-               (bm25_weight, pagerank_weight, title_weight, exact_phrase_weight)]
+    weights = [max(0.0, value) for value in (
+        bm25_weight, pagerank_weight, title_weight, description_weight,
+        url_weight, exact_phrase_weight,
+    )]
     weight_total = sum(weights)
     if weight_total == 0:
-        weights = [1.0, 0.0, 0.0, 0.0]
+        weights = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         weight_total = 1.0
 
     scored: list[ScoredCandidate] = []
     for item, bm25_score, pagerank_score in zip(candidates, bm25_scores, pr_scores):
-        title_score = title_match_score(query, item.title)
-        phrase_score = exact_phrase_score(query, item)
-        score = (
-            weights[0] * bm25_score
-            + weights[1] * pagerank_score
-            + weights[2] * title_score
-            + weights[3] * phrase_score
-        ) / weight_total
+        signals = (
+            bm25_score,
+            pagerank_score,
+            title_match_score(query, item.title),
+            description_match_score(query, item.description),
+            url_match_score(query, item.url),
+            exact_phrase_score(query, item),
+        )
+        score = sum(weight * signal for weight, signal in zip(weights, signals)) / weight_total
         scored.append(ScoredCandidate(item, score))
     return sorted(scored, key=lambda row: (-row.score, row.candidate.page_id))
 
