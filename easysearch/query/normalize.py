@@ -11,8 +11,8 @@ _APOSTROPHES = str.maketrans({
     "\u2018": "'", "\u2019": "'", "\u02bb": "'", "\u02bc": "'",
     "\u0060": "'", "\u00b4": "'", "\uff07": "'",
 })
-_SPACE = re.compile(r"\\s+")
-_WORD = re.compile(r"[\\w]+(?:'[\\w]+)*", re.UNICODE)
+_SPACE = re.compile(r"\s+")
+_WORD = re.compile(r"[\w]+(?:'[\w]+)*", re.UNICODE)
 
 _LATIN_TO_CYR = {
     "sh": "ш", "ch": "ч", "ng": "нг", "ya": "я", "yu": "ю",
