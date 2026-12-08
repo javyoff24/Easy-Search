@@ -34,6 +34,7 @@
         {% if language %}<input type="hidden" name="language" value="{{ language }}">{% endif %}
         <button type="submit">Search</button>
       </form>
+      <p class="search-tips">Operators: "exact phrase" · -exclude · site:example.com · lang:en · before:YYYY-MM-DD · after:YYYY-MM-DD</p>
       {% if response.suggestion %}
         <p class="did-you-mean">Did you mean <a href="/search?q={{ response.suggestion | urlencode }}">“{{ response.suggestion }}”</a>?</p>
       {% endif %}
