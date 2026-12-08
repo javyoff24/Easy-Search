@@ -26,7 +26,6 @@ def connect(database_path: Path | str | None = None) -> sqlite3.Connection:
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA busy_timeout = 30000")
-    connection.execute("PRAGMA journal_mode = WAL")
     connection.execute("PRAGMA synchronous = NORMAL")
     return connection
 
@@ -35,6 +34,8 @@ def initialize_database(database_path: Path | str | None = None) -> None:
     """Create or migrate the EasySearch schema; fail clearly if this SQLite lacks FTS5."""
     connection = connect(database_path)
     try:
+        if str(database_path if database_path is not None else config.database_path) != ":memory:":
+            connection.execute("PRAGMA journal_mode = WAL")
         schema = SCHEMA_PATH.read_text(encoding="utf-8")
         try:
             connection.executescript(schema)
