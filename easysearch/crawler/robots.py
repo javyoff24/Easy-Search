@@ -24,6 +24,7 @@ class RobotsPolicy:
     parser: RobotFileParser
     crawl_delay: float | None
     available: bool = True
+    sitemaps: tuple[str, ...] = ()
 
     def allows(self, url: str, user_agent: str) -> bool:
         return self.available and self.parser.can_fetch(user_agent, url)
@@ -66,7 +67,7 @@ class RobotsManager:
                     if time.time() - checked < ROBOTS_TTL_SECONDS:
                         policy = self._parse(row["robots_txt"], row["crawl_delay"])
                         if not row["is_allowed"]:
-                            policy = RobotsPolicy(policy.parser, policy.crawl_delay, False)
+                            policy = RobotsPolicy(policy.parser, policy.crawl_delay, False, policy.sitemaps)
                         self._cache[origin] = policy
                         return policy
                 except (TypeError, ValueError):
@@ -123,4 +124,9 @@ class RobotsManager:
             or parser.crawl_delay("*")
             or cached_delay
         )
-        return RobotsPolicy(parser, float(delay) if delay is not None else None)
+        sitemaps = tuple(
+            line.split(":", 1)[1].strip()
+            for line in text.splitlines()
+            if line.strip().lower().startswith("sitemap:") and line.split(":", 1)[1].strip()
+        )
+        return RobotsPolicy(parser, float(delay) if delay is not None else None, True, sitemaps)
