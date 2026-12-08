@@ -207,7 +207,7 @@ class AsyncCrawler:
                     await asyncio.sleep(self.config.retry_backoff_seconds * (2 ** attempt))
             return "Request failed after retries"
 
-    def _store_page(self, url: str, depth: int, status_code: int, content: bytes, content_type: str) -> int:
+    def _store_page(self, url: str, depth: int, status_code: int, content: bytes, content_type: str = "text/html") -> int:
         digest = hashlib.sha256(content).hexdigest()
         host = urlsplit(url).hostname or ""
         is_html = content_type in {"text/html", "application/xhtml+xml"}
