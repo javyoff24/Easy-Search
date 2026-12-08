@@ -6,8 +6,15 @@ from dataclasses import dataclass
 
 from easysearch.db.database import get_connection, initialize_database
 from easysearch.parser.html import parse_html
+from easysearch.query.text import normalize_tokens
 
 logger = logging.getLogger(__name__)
+
+
+def _with_stem_terms(value: str, language: str) -> str:
+    """Keep original text searchable and add deterministic normalized terms."""
+    stems = normalize_tokens(value, language, drop_stopwords=False, stem=True)
+    return (value or "") + " " + " ".join(stems)
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +92,9 @@ class PageIndexer:
                     if duplicate_id is None:
                         connection.execute(
                             "INSERT INTO pages_fts(rowid,title,headings,body,url) VALUES(?,?,?,?,?)",
-                            (page_id, doc.title, doc.headings, doc.body, doc.url),
+                            (page_id, _with_stem_terms(doc.title, doc.language),
+                             _with_stem_terms(doc.headings, doc.language),
+                             _with_stem_terms(doc.body, doc.language), doc.url),
                         )
                         indexed += 1
                     else:
