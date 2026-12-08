@@ -317,9 +317,9 @@ python -m easysearch.query.maintenance
 
 SQLite WAL is appropriate for a single-node deployment and modest write
 concurrency. It is not a distributed queue or a horizontally scalable storage
-cluster. NetworkX PageRank also loads the link graph into memory; very large
-corpora need a disk-backed/distributed graph algorithm or a different graph
-store. For a multi-machine crawler, split work by host/domain and move the
+cluster. PageRank loads the internal-link graph into memory using standard Python
+data structures; very large corpora need a disk-backed/distributed graph
+algorithm or a different graph store. For a multi-machine crawler, split work by host/domain and move the
 frontier, page store, and graph to services designed for concurrent distributed
 access before increasing worker counts. Do not simply raise concurrency: keep
 robots rules and host delays authoritative.
