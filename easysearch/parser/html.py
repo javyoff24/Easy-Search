@@ -22,6 +22,7 @@ class ParsedDocument:
     language: str
     published_at: str | None
     content_hash: str
+    content_type: str = "text/html"
 
 def _plain(value: str | None) -> str:
     return _SPACE.sub(" ", value or "").strip()
