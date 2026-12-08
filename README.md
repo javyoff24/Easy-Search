@@ -325,11 +325,12 @@ weights or increasing crawler concurrency.
 6. PageRank and final ranking. (implemented)
 7. FastAPI search interface. (implemented)
 8. Typo correction, autocomplete, and performance tuning. (implemented)
-9. Scaling and optional JS rendering/search-backend migration.
+9. PDF, DOCX, and plain-text document extraction and indexing. (implemented)
+10. Scaling and optional JS rendering/search-backend migration.
 
 Each stage is delivered for review before moving to the next.
 
-## Stage 9: bounded crawling, batch indexing, and operations
+## Stage 10: bounded crawling, batch indexing, and operations
 
 The crawler now applies backpressure instead of allowing discovered links to
 grow the pending queue without a limit. It caps links extracted from one page,
