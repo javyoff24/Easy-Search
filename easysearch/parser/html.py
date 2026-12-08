@@ -51,9 +51,9 @@ def detect_language(text: str) -> str:
     cyrillic = sum("\\u0400" <= char <= "\\u04ff" for char in sample)
     latin = sum("a" <= char <= "z" for char in sample)
     if cyrillic > max(8, latin // 4):
-        ru_words = (" и ", " в ", " не ", " на ", " что ", " для ", " это ", " как ", " с ", " по ")
-        padded = f" {sample} "
-        return "ru" if sum(padded.count(word) for word in ru_words) >= 2 else "unknown"
+        # Uzbek Cyrillic markers were checked above; remaining Cyrillic text is
+        # treated as Russian for this supported-language corpus.
+        return "ru"
 
     en_words = (" the ", " and ", " is ", " are ", " for ", " with ", " this ", " that ", " from ")
     uz_words = (" va ", " bu ", " bir ", " uchun ", " bilan ", " emas ", " ham ", " qanday ")
@@ -79,7 +79,8 @@ def parse_html(html: str, url: str) -> ParsedDocument:
             favor_precision=True)
     except Exception:
         extracted = None
-    title = _plain(getattr(metadata, "title", None)) or fallback_title
+    # Prefer the document <title>; trafilatura may otherwise promote an H1.
+    title = fallback_title or _plain(getattr(metadata, "title", None))
     description = _plain(getattr(metadata, "description", None))
     headings = _plain(" ".join(node.text(separator=" ", strip=True)
         for node in tree.css("h1, h2, h3, h4, h5, h6"))) or fallback_headings
