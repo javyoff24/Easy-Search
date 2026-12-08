@@ -64,7 +64,8 @@ class PageIndexer:
                     payload = row["raw_content"] if row["raw_content"] is not None else (row["raw_html"] or "").encode("utf-8")
                     content_type = row["content_type"] or "text/html"
                     if content_type in {"text/html", "application/xhtml+xml"}:
-                        doc = parse_html(payload.decode("utf-8", errors="replace"), row["url"])
+                        html_text = row["raw_html"] or payload.decode("utf-8", errors="replace")
+                        doc = parse_html(html_text, row["url"])
                     else:
                         doc = parse_document(payload, content_type, row["url"])
                     if not doc.clean_text:
