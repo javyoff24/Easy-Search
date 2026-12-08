@@ -48,7 +48,7 @@ def detect_language(text: str) -> str:
     if _UZ_LATIN_MARKERS.search(sample):
         return "uz-Latn"
 
-    cyrillic = sum("\\u0400" <= char <= "\\u04ff" for char in sample)
+    cyrillic = sum(0x0400 <= ord(char) <= 0x04FF for char in sample)
     latin = sum("a" <= char <= "z" for char in sample)
     if cyrillic > max(8, latin // 4):
         # Uzbek Cyrillic markers were checked above; remaining Cyrillic text is
