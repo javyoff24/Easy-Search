@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import threading
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
 
 from easysearch.config import config
@@ -76,6 +79,41 @@ class SearchEngine:
         self.database_path = database_path
         self.max_limit = max(1, int(max_limit))
         self.candidate_pool_max = max(100, int(candidate_pool_max))
+        self._cache_ttl = 15.0
+        self._cache_max_entries = 256
+        self._cache: OrderedDict[tuple, tuple[float, SearchResponse]] = OrderedDict()
+        self._cache_lock = threading.RLock()
+        self._init_lock = threading.Lock()
+        self._initialized = False
+
+    def _ensure_initialized(self) -> None:
+        """Run schema checks once per engine, not on every search request."""
+        if self._initialized:
+            return
+        with self._init_lock:
+            if not self._initialized:
+                initialize_database(self.database_path)
+                self._initialized = True
+
+    def _cache_get(self, key: tuple):
+        now = time.monotonic()
+        with self._cache_lock:
+            entry = self._cache.get(key)
+            if entry is None:
+                return None
+            expires_at, response = entry
+            if expires_at <= now:
+                self._cache.pop(key, None)
+                return None
+            self._cache.move_to_end(key)
+            return response
+
+    def _cache_set(self, key: tuple, response: SearchResponse) -> None:
+        with self._cache_lock:
+            self._cache[key] = (time.monotonic() + self._cache_ttl, response)
+            self._cache.move_to_end(key)
+            while len(self._cache) > self._cache_max_entries:
+                self._cache.popitem(last=False)
 
     def _search_exact(self, query: str, limit: int = 10, offset: int = 0,
                       language: str | None = None) -> SearchResponse:
@@ -87,7 +125,7 @@ class SearchEngine:
         match_query = build_match_query(cleaned)
         if not match_query:
             return SearchResponse(cleaned, 0, (), safe_limit, safe_offset)
-        initialize_database(self.database_path)
+        self._ensure_initialized()
         connection = get_connection(self.database_path)
         try:
             filters = ["pages.duplicate_of_page_id IS NULL"]
@@ -162,24 +200,39 @@ class SearchEngine:
 
     def search(self, query: str, limit: int = 10, offset: int = 0,
                language: str | None = None) -> SearchResponse:
-        """Retry a zero-hit query with conservative offline spelling correction."""
+        """Search with short-lived bounded caching and offline spelling correction."""
         cleaned = (query or "").strip()
-        response = self._search_exact(cleaned, limit, offset, language)
-        if response.total or not cleaned or offset:
+        safe_limit = min(self.max_limit, max(1, int(limit)))
+        safe_offset = max(0, int(offset))
+        cache_key = (cleaned, safe_limit, safe_offset, language)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached
+
+        response = self._search_exact(cleaned, safe_limit, safe_offset, language)
+        if response.total or not cleaned or safe_offset:
+            self._cache_set(cache_key, response)
             return response
-        initialize_database(self.database_path)
+
+        self._ensure_initialized()
         connection = get_connection(self.database_path)
         try:
             corrected = correct_query(connection, cleaned)
         finally:
             connection.close()
         if not corrected or corrected.casefold() == cleaned.casefold():
+            self._cache_set(cache_key, response)
             return response
-        retry = self._search_exact(corrected, limit, offset, language)
+        retry = self._search_exact(corrected, safe_limit, safe_offset, language)
         if not retry.total:
+            self._cache_set(cache_key, response)
             return response
-        return SearchResponse(cleaned, retry.total, retry.results, retry.limit,
-                              retry.offset, suggestion=corrected)
+        corrected_response = SearchResponse(
+            cleaned, retry.total, retry.results, retry.limit, retry.offset,
+            suggestion=corrected,
+        )
+        self._cache_set(cache_key, corrected_response)
+        return corrected_response
 
 
 def search(query: str, limit: int = 10, offset: int = 0,
