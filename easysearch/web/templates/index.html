@@ -28,7 +28,7 @@
 
       <form class="search-form" action="/search" method="get" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
-        <input type="search" name="q" value="{{ query }}" placeholder="Search the web" aria-label="Search" maxlength="300" list="query-suggestions" autocomplete="off" autofocus>
+        <input type="search" name="q" value="{{ query }}" placeholder="Search..." aria-label="Search" maxlength="300" list="query-suggestions" autocomplete="off" autofocus>
         <datalist id="query-suggestions"></datalist>
         {% if language %}<input type="hidden" name="language" value="{{ language }}">{% endif %}
         <button type="submit">Search</button>
