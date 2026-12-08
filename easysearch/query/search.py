@@ -9,6 +9,7 @@ from easysearch.config import config
 from easysearch.db.database import get_connection, initialize_database
 from easysearch.query.normalize import query_variants, synonym_variants, tokenize
 from easysearch.query.spell import autocomplete as vocabulary_autocomplete, correct_query
+from easysearch.query.text import normalize_tokens
 from easysearch.ranking.scorer import Candidate, diversify_by_domain, score_candidates
 
 _FTS_SPECIAL = re.compile(r'["*:^{}()]')
@@ -50,12 +51,21 @@ def build_match_query(query: str) -> str:
             if variant not in expanded:
                 expanded.append(variant)
     for variant in expanded:
-        quoted = [_quote_token(token) for token in tokenize(variant)]
-        quoted = [token for token in quoted if token]
-        if quoted:
-            branch = " AND ".join(quoted)
-            if branch not in branches:
-                branches.append(branch)
+        token_sets = [tokenize(variant)]
+        # Add offline morphology alternatives while retaining the exact query.
+        for language in ("uz-Latn", "ru", "en"):
+            stemmed = normalize_tokens(
+                variant, language, drop_stopwords=False, stem=True
+            )
+            if stemmed and stemmed not in token_sets:
+                token_sets.append(stemmed)
+        for tokens in token_sets:
+            quoted = [_quote_token(token) for token in tokens]
+            quoted = [token for token in quoted if token]
+            if quoted:
+                branch = " AND ".join(quoted)
+                if branch not in branches:
+                    branches.append(branch)
     return " OR ".join(f"({branch})" for branch in branches)
 
 
