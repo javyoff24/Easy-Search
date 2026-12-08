@@ -37,7 +37,7 @@ def indexed_db(tmp_path):
 
 
 def test_match_query_quotes_operators_and_builds_variants():
-    query = build_match_query('O'zbekiston OR "yangiliklari"')
+    query = build_match_query("O'zbekiston OR \"yangiliklari\"")
     assert " OR " in query
     assert "o'zbekiston" in query
     assert "ўзбекистон" in query
