@@ -127,6 +127,8 @@ class SearchEngine:
                 bm25_weight=weights.bm25_weight,
                 pagerank_weight=weights.pagerank_weight,
                 title_weight=weights.title_match_weight,
+                description_weight=weights.description_match_weight,
+                url_weight=weights.url_match_weight,
                 exact_phrase_weight=weights.exact_phrase_weight,
             )
             diversified = diversify_by_domain(
