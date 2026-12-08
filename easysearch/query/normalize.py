@@ -7,18 +7,16 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# Normalize the many apostrophe characters commonly used for Uzbek O' and G'.
 _APOSTROPHES = str.maketrans({
     "\u2018": "'", "\u2019": "'", "\u02bb": "'", "\u02bc": "'",
     "\u0060": "'", "\u00b4": "'", "\uff07": "'",
 })
-_SPACE = re.compile(r"\s+")
-_WORD = re.compile(r"[\w]+(?:'[\w]+)*", re.UNICODE)
+_SPACE = re.compile(r"\\s+")
+_WORD = re.compile(r"[\\w]+(?:'[\\w]+)*", re.UNICODE)
 
-# Longest digraphs must be processed before single letters.
 _LATIN_TO_CYR = {
     "sh": "ш", "ch": "ч", "ng": "нг", "ya": "я", "yu": "ю",
-    "o'": "ў", "g'": "ғ",
+    "yo": "ё", "o'": "ў", "g'": "ғ",
     "a": "а", "b": "б", "d": "д", "e": "е", "f": "ф",
     "g": "г", "h": "ҳ", "i": "и", "j": "ж", "k": "к",
     "l": "л", "m": "м", "n": "н", "o": "о", "p": "п",
@@ -44,14 +42,20 @@ def normalize_text(value: str) -> str:
 
 
 def latin_to_cyrillic(value: str) -> str:
-    """Transliterate Uzbek Latin text to Uzbek Cyrillic deterministically."""
+    """Transliterate common Uzbek Latin digraphs to Cyrillic."""
     text = normalize_text(value)
     out: list[str] = []
     i = 0
+    digraphs = ("sh", "ch", "ng", "ya", "yu", "yo", "o'", "g'")
     while i < len(text):
         pair = text[i:i + 2]
-        if pair in ("sh", "ch", "ng", "ya", "yu", "o\u0027", "g\u0027"):
+        if pair in digraphs:
             out.append(_LATIN_TO_CYR[pair])
+            i += 2
+            continue
+        # Uzbek word-initial "ye" is commonly written with Cyrillic Е.
+        if pair == "ye" and (i == 0 or not text[i - 1].isalpha()):
+            out.append("е")
             i += 2
             continue
         char = text[i]
@@ -63,7 +67,13 @@ def latin_to_cyrillic(value: str) -> str:
 def cyrillic_to_latin(value: str) -> str:
     """Transliterate Cyrillic text to a practical Uzbek Latin search form."""
     text = normalize_text(value)
-    return "".join(_CYR_TO_LAT.get(char, char) for char in text)
+    out: list[str] = []
+    for index, char in enumerate(text):
+        if char == "е" and (index == 0 or not text[index - 1].isalpha()):
+            out.append("ye")
+        else:
+            out.append(_CYR_TO_LAT.get(char, char))
+    return "".join(out)
 
 
 def tokenize(value: str) -> list[str]:
@@ -77,9 +87,7 @@ def query_variants(value: str) -> tuple[str, ...]:
     if not original:
         return ()
     variants = [original]
-    latin = latin_to_cyrillic(original)
-    cyrillic = cyrillic_to_latin(original)
-    for candidate in (latin, cyrillic):
+    for candidate in (latin_to_cyrillic(original), cyrillic_to_latin(original)):
         candidate = normalize_text(candidate)
         if candidate and candidate not in variants:
             variants.append(candidate)
