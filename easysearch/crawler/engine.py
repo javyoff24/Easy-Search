@@ -16,6 +16,7 @@ from easysearch.crawler.frontier import Frontier
 from easysearch.crawler.robots import RobotsManager
 from easysearch.crawler.url import host_resolves_publicly, is_allowed_domain, normalize_url, registrable_domain
 from easysearch.db.database import get_connection, initialize_database
+from easysearch.parser.document import SUPPORTED_CONTENT_TYPES
 
 logger = logging.getLogger(__name__)
 _REDIRECTS = {301, 302, 303, 307, 308}
@@ -148,17 +149,16 @@ class AsyncCrawler:
                 return f"HTTP {response.status_code} after retries"
             if response.status_code >= 400:
                 return f"HTTP {response.status_code}"
-            content_type = response.headers.get("content-type", "").lower()
-            if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+            content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if content_type not in SUPPORTED_CONTENT_TYPES:
                 return "skipped"
             if not response.content:
                 return "skipped"
-            try:
+            page_id = self._store_page(current, depth, response.status_code, response.content, content_type)
+            discovered = []
+            if content_type in {"text/html", "application/xhtml+xml"}:
                 html = response.content.decode(response.encoding or "utf-8", errors="replace")
-            except LookupError:
-                html = response.content.decode("utf-8", errors="replace")
-            page_id = self._store_page(current, depth, response.status_code, html)
-            discovered = self._extract_links(current, html, depth)
+                discovered = self._extract_links(current, html, depth)
             if discovered:
                 self._store_links(page_id, discovered)
                 queue_items = [(target, depth + 1, current) for target, _anchor in discovered]
@@ -207,20 +207,24 @@ class AsyncCrawler:
                     await asyncio.sleep(self.config.retry_backoff_seconds * (2 ** attempt))
             return "Request failed after retries"
 
-    def _store_page(self, url: str, depth: int, status_code: int, html: str) -> int:
-        digest = hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest()
+    def _store_page(self, url: str, depth: int, status_code: int, content: bytes, content_type: str) -> int:
+        digest = hashlib.sha256(content).hexdigest()
         host = urlsplit(url).hostname or ""
+        is_html = content_type in {"text/html", "application/xhtml+xml"}
+        raw_html = content.decode("utf-8", errors="replace") if is_html else ""
         connection = get_connection(self.database_path)
         try:
             connection.execute(
-                """INSERT INTO pages(url, canonical_url, domain, content_hash, status_code, depth, raw_html, crawled_at, updated_at)
-                   VALUES(?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """INSERT INTO pages(url, canonical_url, domain, content_hash, status_code, depth,
+                   raw_html, raw_content, content_type, crawled_at, updated_at)
+                   VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                    ON CONFLICT(url) DO UPDATE SET canonical_url=excluded.canonical_url,
                    content_hash=excluded.content_hash, status_code=excluded.status_code,
                    depth=excluded.depth, raw_html=excluded.raw_html,
+                   raw_content=excluded.raw_content, content_type=excluded.content_type,
                    indexed_at=NULL, duplicate_of_page_id=NULL,
                    crawled_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP""",
-                (url, url, host, digest, status_code, depth, html),
+                (url, url, host, digest, status_code, depth, raw_html, content, content_type),
             )
             connection.commit()
             row = connection.execute("SELECT page_id FROM pages WHERE url = ?", (url,)).fetchone()
