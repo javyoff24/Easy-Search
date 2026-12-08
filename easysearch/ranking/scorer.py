@@ -20,6 +20,7 @@ class Candidate:
     published_at: str | None
     bm25_rank: float
     pagerank: float
+    content_type: str = "text/html"
 
 
 @dataclass(frozen=True, slots=True)
