@@ -154,7 +154,7 @@ class AsyncCrawler:
                 return "skipped"
             if not response.content:
                 return "skipped"
-            page_id = self._store_page(current, depth, response.status_code, response.content, content_type)
+            page_id = self._store_page(current, depth, response.status_code, response.content, content_type, response.encoding)
             discovered = []
             if content_type in {"text/html", "application/xhtml+xml"}:
                 html = response.content.decode(response.encoding or "utf-8", errors="replace")
@@ -207,13 +207,16 @@ class AsyncCrawler:
                     await asyncio.sleep(self.config.retry_backoff_seconds * (2 ** attempt))
             return "Request failed after retries"
 
-    def _store_page(self, url: str, depth: int, status_code: int, content: bytes | str, content_type: str = "text/html") -> int:
+    def _store_page(self, url: str, depth: int, status_code: int, content: bytes | str, content_type: str = "text/html", encoding: str | None = None) -> int:
         if isinstance(content, str):
             content = content.encode("utf-8")
         digest = hashlib.sha256(content).hexdigest()
         host = urlsplit(url).hostname or ""
         is_html = content_type in {"text/html", "application/xhtml+xml"}
-        raw_html = content.decode("utf-8", errors="replace") if is_html else ""
+        try:
+            raw_html = content.decode(encoding or "utf-8", errors="replace") if is_html else ""
+        except LookupError:
+            raw_html = content.decode("utf-8", errors="replace") if is_html else ""
         connection = get_connection(self.database_path)
         try:
             connection.execute(
