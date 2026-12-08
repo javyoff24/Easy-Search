@@ -40,6 +40,10 @@ class PageIndexer:
         connection = get_connection(self.database_path)
         processed = indexed = duplicates = empty = failed = 0
         try:
+            # Reserve SQLite's single writer slot before reading the batch. This
+            # avoids a WAL read-snapshot-to-write upgrade failure when the crawler
+            # stores a page between the SELECT and the first FTS write.
+            connection.execute("BEGIN IMMEDIATE")
             retry_clause = "" if retry_failed else "AND index_error IS NULL"
             rows = connection.execute(
                 f"""SELECT page_id, url, raw_html, raw_content, content_type FROM pages
