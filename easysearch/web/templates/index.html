@@ -51,7 +51,7 @@
       <section class="results" aria-live="polite">
         {% for item in response.results %}
           <article class="result">
-            <div class="result-url"><span class="url-dot"></span>{{ item.url }}</div>
+            <div class="result-url"><span class="url-dot"></span>{{ item.url }}{% if item.content_type == 'application/pdf' %}<span class="document-label">PDF</span>{% elif item.content_type == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' %}<span class="document-label">DOCX</span>{% elif item.content_type == 'text/plain' %}<span class="document-label">TXT</span>{% endif %}</div>
             <h2><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h2>
             {% if item.snippet %}<p class="snippet">{{ highlight(item.snippet) }}</p>{% elif item.description %}<p class="snippet">{{ item.description }}</p>{% endif %}
             <div class="result-foot"><span>{{ item.language }}</span>{% if item.published_at %}<span>{{ item.published_at }}</span>{% endif %}</div>
