@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from easysearch.config import config
 from easysearch.db.database import get_connection, initialize_database
-from easysearch.query.normalize import query_variants, tokenize
+from easysearch.query.normalize import query_variants, synonym_variants, tokenize
 from easysearch.query.spell import autocomplete as vocabulary_autocomplete, correct_query
 from easysearch.ranking.scorer import Candidate, diversify_by_domain, score_candidates
 
@@ -44,7 +44,12 @@ def _quote_token(token: str) -> str:
 
 def build_match_query(query: str) -> str:
     branches: list[str] = []
-    for variant in query_variants(query):
+    expanded: list[str] = []
+    for synonym_query in synonym_variants(query):
+        for variant in query_variants(synonym_query):
+            if variant not in expanded:
+                expanded.append(variant)
+    for variant in expanded:
         quoted = [_quote_token(token) for token in tokenize(variant)]
         quoted = [token for token in quoted if token]
         if quoted:
