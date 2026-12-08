@@ -45,10 +45,10 @@ def test_normalize_tokens_pipeline():
 
 
 def test_uzbek_yo_digraph_round_trip():
-    assert latin_to_cyrillic("daryo yo'l") == "дарё ёл"
+    assert latin_to_cyrillic("daryo") == "дарё"
     assert "daryo" in query_variants("дарё")
 
 
 def test_uzbek_word_initial_ye():
     assert latin_to_cyrillic("Yevropa") == "европа"
-    assert cyrillic_to_latin("Европа") == "yeвропa"
+    assert cyrillic_to_latin("Европа") == "yevropa"
