@@ -27,7 +27,7 @@ STOPWORDS: dict[str, frozenset[str]] = {
 
 # Conservative suffixes: only remove when a meaningful stem remains.
 _SUFFIXES = {
-    "uz": ("laringiz", "larimiz", "laring", "lar", "ning", "dagi", "dan",
+    "uz": ("laringiz", "larimiz", "laring", "lari", "lar", "ning", "dagi", "dan",
            "gacha", "lik", "chi", "ni", "ga", "ka", "ta", "da", "de"),
     "ru": ("иями", "ями", "ами", "ого", "ему", "ому", "ыми", "ими",
            "ать", "ять", "ить", "ться", "ами", "ах", "ях", "ов",
