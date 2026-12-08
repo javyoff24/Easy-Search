@@ -49,3 +49,24 @@ def test_store_page_persists_raw_html(tmp_path):
     assert row["page_id"] == page_id
     assert row["raw_html"] == html
     assert row["status_code"] == 200
+
+
+
+def test_empty_allowlist_discovers_external_websites(tmp_path):
+    crawler = AsyncCrawler(
+        CrawlerConfig(allowed_domains=(), max_depth=2),
+        database_path=tmp_path / "global-web.sqlite3",
+    )
+    html = """
+    <html><body>
+      <a href="https://wikipedia.org/">Wikipedia</a>
+      <a href="https://www.bbc.com/news">BBC</a>
+      <a href="https://www.example.net/article">Another site</a>
+    </body></html>
+    """
+    links = crawler._extract_links("https://seed.example/", html, 0)
+    assert {url for url, _ in links} == {
+        "https://wikipedia.org/",
+        "https://www.bbc.com/news",
+        "https://www.example.net/article",
+    }
