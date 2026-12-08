@@ -3,8 +3,8 @@ import sqlite3
 from easysearch.db.database import initialize_database
 from easysearch.ranking.pagerank import calculate_pagerank
 from easysearch.ranking.scorer import (
-    Candidate, diversify_by_domain, exact_phrase_score, score_candidates,
-    title_match_score,
+    Candidate, description_match_score, diversify_by_domain, exact_phrase_score,
+    score_candidates, title_match_score, url_match_score,
 )
 
 
@@ -15,6 +15,22 @@ def _candidate(page_id, url, title, rank, pagerank=0.0, description=""):
 def test_title_match_score():
     assert title_match_score("python search", "Python search engine") == 1.0
     assert title_match_score("python database", "Python search engine") == 0.5
+
+
+def test_description_and_url_match_scores():
+    assert description_match_score("python search", "A guide to Python search") == 1.0
+    assert description_match_score("python database", "Python search engine") == 0.5
+    assert url_match_score("python search", "https://python.org/search-guide") == 1.0
+    assert url_match_score("python database", "https://python.org/search") == 0.5
+
+
+def test_field_signals_improve_relevant_candidate_order():
+    weak = _candidate(1, "https://example.org/docs", "General guide", -2.0,
+                      description="A general reference")
+    strong = _candidate(2, "https://python.org/python-search", "Python search",
+                        -2.0, description="A guide to Python search")
+    scored = score_candidates("python search", [weak, strong])
+    assert scored[0].candidate.page_id == 2
 
 
 def test_score_combines_bm25_pagerank_and_title():
@@ -35,6 +51,7 @@ def test_bm25_calibration_is_not_destroyed_by_one_outlier():
         _candidate(4, "https://d.example/4", "delta", -1000.0),
     ]
     scored = score_candidates("unmatched", items, pagerank_weight=0, title_weight=0,
+                              description_weight=0, url_weight=0,
                               exact_phrase_weight=0)
     by_id = {row.candidate.page_id: row.score for row in scored}
     assert by_id[4] == 1.0
