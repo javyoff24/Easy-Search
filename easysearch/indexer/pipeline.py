@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from easysearch.db.database import get_connection, initialize_database
 from easysearch.parser.document import parse_document
+from easysearch.parser.html import parse_html
 
 from easysearch.query.text import normalize_tokens
 
@@ -61,7 +62,11 @@ class PageIndexer:
                 connection.execute("SAVEPOINT index_one_page")
                 try:
                     payload = row["raw_content"] if row["raw_content"] is not None else (row["raw_html"] or "").encode("utf-8")
-                    doc = parse_document(payload, row["content_type"] or "text/html", row["url"])
+                    content_type = row["content_type"] or "text/html"
+                    if content_type in {"text/html", "application/xhtml+xml"}:
+                        doc = parse_html(payload.decode("utf-8", errors="replace"), row["url"])
+                    else:
+                        doc = parse_document(payload, content_type, row["url"])
                     if not doc.clean_text:
                         connection.execute("DELETE FROM pages_fts WHERE rowid=?", (page_id,))
                         connection.execute(
