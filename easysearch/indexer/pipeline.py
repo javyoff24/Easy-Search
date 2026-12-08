@@ -5,7 +5,8 @@ import logging
 from dataclasses import dataclass
 
 from easysearch.db.database import get_connection, initialize_database
-from easysearch.parser.html import parse_html
+from easysearch.parser.document import parse_document
+
 from easysearch.query.text import normalize_tokens
 
 logger = logging.getLogger(__name__)
@@ -40,8 +41,8 @@ class PageIndexer:
         try:
             retry_clause = "" if retry_failed else "AND index_error IS NULL"
             rows = connection.execute(
-                f"""SELECT page_id, url, raw_html FROM pages
-                    WHERE raw_html <> ''
+                f"""SELECT page_id, url, raw_html, raw_content, content_type FROM pages
+                    WHERE (raw_html <> '' OR raw_content IS NOT NULL)
                       AND (
                         indexed_at IS NULL
                         OR (
@@ -59,7 +60,8 @@ class PageIndexer:
                 page_id = int(row["page_id"])
                 connection.execute("SAVEPOINT index_one_page")
                 try:
-                    doc = parse_html(row["raw_html"], row["url"])
+                    payload = row["raw_content"] if row["raw_content"] is not None else (row["raw_html"] or "").encode("utf-8")
+                    doc = parse_document(payload, row["content_type"] or "text/html", row["url"])
                     if not doc.clean_text:
                         connection.execute("DELETE FROM pages_fts WHERE rowid=?", (page_id,))
                         connection.execute(
