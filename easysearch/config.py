@@ -29,6 +29,8 @@ class CrawlerConfig:
     max_pages: int = 10_000
     max_links_per_page: int = 500
     max_queued_urls: int = 100_000
+    max_sitemaps_per_domain: int = 5
+    max_sitemap_urls: int = 2_000
     user_agent: str = "EasySearchBot/0.1 (+https://github.com/javyoff24/Easy-Search/issues)"
     seed_urls: tuple[str, ...] = field(default_factory=tuple)
     allowed_domains: tuple[str, ...] = field(default_factory=tuple)
@@ -51,6 +53,8 @@ class CrawlerConfig:
             max_pages=max(1, int(os.getenv("EASYSEARCH_MAX_PAGES", "10000"))),
             max_links_per_page=max(1, int(os.getenv("EASYSEARCH_MAX_LINKS_PER_PAGE", "500"))),
             max_queued_urls=max(1, int(os.getenv("EASYSEARCH_MAX_QUEUED_URLS", "100000"))),
+            max_sitemaps_per_domain=max(0, int(os.getenv("EASYSEARCH_MAX_SITEMAPS_PER_DOMAIN", "5"))),
+            max_sitemap_urls=max(0, int(os.getenv("EASYSEARCH_MAX_SITEMAP_URLS", "2000"))),
             user_agent=os.getenv(
                 "EASYSEARCH_USER_AGENT",
                 "EasySearchBot/0.1 (+https://github.com/javyoff24/Easy-Search/issues)",
